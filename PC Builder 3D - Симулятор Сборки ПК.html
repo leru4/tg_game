@@ -1,0 +1,2100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PC Builder 3D — Симулятор Сборки ПК</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090d16;
+            font-family: 'Inter', sans-serif;
+            color: #f8fafc;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            touch-action: none;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Стеклянный интерфейс (Glassmorphism) */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.84);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.6);
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .glass-card:hover {
+            border-color: rgba(56, 189, 248, 0.45);
+            background: rgba(30, 41, 59, 0.9);
+        }
+        /* Кастомный скроллбар */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.3);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 9999px;
+        }
+        /* Анимации кнопок */
+        .btn-3d {
+            transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+        }
+        .btn-3d:active:not(:disabled) {
+            transform: scale(0.96);
+        }
+        .btn-3d:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        /* Пульсация индикатора питания */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(16, 185, 129, 0.6); }
+            50% { box-shadow: 0 0 24px rgba(16, 185, 129, 0.95); }
+        }
+        .pc-on-glow {
+            animation: pulseGlow 2s infinite;
+        }
+        /* Скрытие полосы прокрутки у вкладок */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Сцена -->
+    <div id="canvas-container"></div>
+
+    <!-- Уведомления (Тосты) -->
+    <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4"></div>
+
+    <!-- Верхняя панель статуса и камеры -->
+    <header class="fixed top-0 left-0 right-0 z-30 p-2 sm:p-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Левая часть: Баланс и Репутация -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="glass-panel px-3 py-1.5 sm:px-4 sm:py-2 rounded-2xl flex items-center gap-3">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="text-xs text-slate-400 hidden sm:inline">Баланс:</span>
+                    <span id="ui-balance" class="mono font-bold text-emerald-400 text-sm sm:text-base">$1,200</span>
+                </div>
+                <div class="h-4 w-px bg-slate-700"></div>
+                <div class="flex items-center gap-1.5" title="Выполнено заказов">
+                    <svg class="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                    <span id="ui-orders-done" class="mono font-bold text-amber-300 text-sm">0</span>
+                </div>
+            </div>
+
+            <!-- Кнопка звука -->
+            <button id="btn-sound" onclick="toggleSound()" class="glass-panel p-2 sm:p-2.5 rounded-2xl text-slate-200 hover:text-cyan-400 btn-3d" title="Звук">
+                <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                <svg id="icon-sound-off" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/></svg>
+            </button>
+        </div>
+
+        <!-- Правая часть: Ракурсы камеры и Стекло корпуса -->
+        <div class="flex items-center gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar max-w-full">
+            <div class="glass-panel p-1 rounded-2xl flex items-center gap-1">
+                <button onclick="setCameraPreset('overview')" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 transition" data-cam="overview">Стол</button>
+                <button onclick="setCameraPreset('inside')" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 transition" data-cam="inside">Внутри</button>
+                <button onclick="setCameraPreset('gpu')" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 transition" data-cam="gpu">Видеокарта</button>
+                <button onclick="setCameraPreset('monitor')" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 transition" data-cam="monitor">Монитор</button>
+            </div>
+            <button id="btn-glass" onclick="toggleGlassPanel()" class="glass-panel px-3 py-2 rounded-2xl text-xs font-semibold text-slate-200 hover:text-cyan-300 btn-3d whitespace-nowrap" title="Снять/поставить боковое стекло">
+                Стекло: <span id="glass-state-text" class="text-amber-400">Снято</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Плавающий мини-виджет активного заказа (если есть) -->
+    <div id="active-order-banner" class="hidden fixed top-16 left-2 sm:left-3 z-20 glass-panel rounded-2xl p-2.5 sm:p-3 max-w-[260px] sm:max-w-xs border-l-4 border-l-cyan-400 pointer-events-auto">
+        <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">Активный заказ</span>
+            <span id="banner-reward" class="mono text-xs font-bold text-emerald-400">+$0</span>
+        </div>
+        <div id="banner-title" class="text-xs sm:text-sm font-bold text-white truncate">Игровой ПК</div>
+        <div class="mt-1.5 space-y-1 text-[11px] text-slate-300">
+            <div class="flex justify-between">
+                <span>Бюджет сборки:</span>
+                <span id="banner-budget" class="mono font-semibold">$0 / $0</span>
+            </div>
+            <div class="flex justify-between">
+                <span>Бенчмарк (<span id="banner-bench-type">3DMark</span>):</span>
+                <span id="banner-bench" class="mono font-semibold text-amber-300">0 / 0</span>
+            </div>
+            <div class="flex justify-between">
+                <span>Детали:</span>
+                <span id="banner-parts" class="mono font-semibold">0 / 6</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Главная нижняя / боковая рабочая панель (Drawer) -->
+    <section id="main-drawer" class="fixed bottom-0 left-0 right-0 md:left-auto md:top-16 md:bottom-3 md:right-3 md:w-[410px] z-30 glass-panel rounded-t-3xl md:rounded-3xl flex flex-col transition-all duration-300" style="height: 46vh; max-height: 680px;">
+        
+        <!-- Хэндл сворачивания + Вкладки навигации -->
+        <div class="p-2 sm:p-3 border-b border-slate-700/60 flex flex-col gap-2 shrink-0">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5 bg-slate-900/80 p-1 rounded-2xl w-full">
+                    <button onclick="switchTab('orders')" class="tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold transition bg-cyan-500 text-slate-950 shadow-md" data-tab="orders">
+                        Заказы
+                    </button>
+                    <button onclick="switchTab('shop')" class="tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition" data-tab="shop">
+                        Магазин
+                    </button>
+                    <button onclick="switchTab('build')" class="tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition relative" data-tab="build">
+                        Сборка <span id="tab-build-count" class="ml-0.5 text-[10px] opacity-80">(0/6)</span>
+                    </button>
+                    <button onclick="switchTab('bench')" class="tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition" data-tab="bench">
+                        Тесты
+                    </button>
+                </div>
+                <!-- Кнопка свернуть/развернуть панель на мобильных -->
+                <button onclick="toggleDrawerSize()" class="ml-2 p-2 rounded-xl bg-slate-800/90 text-slate-300 hover:text-white md:hidden shrink-0" title="Изменить высоту панели">
+                    <svg id="drawer-chevron" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Контент вкладок -->
+        <div id="drawer-content" class="flex-1 overflow-y-auto p-3 space-y-3">
+            <!-- Заполняется динамически через JS -->
+        </div>
+    </section>
+
+    <!-- Модальное окно сброса или справки (без alert/confirm) -->
+    <div id="modal-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-5 max-w-sm w-full space-y-4 border border-slate-700">
+            <h3 id="modal-title" class="text-lg font-bold text-white">Подтверждение</h3>
+            <p id="modal-text" class="text-sm text-slate-300">Вы уверены?</p>
+            <div class="flex gap-2 justify-end">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm font-semibold hover:bg-slate-700">Отмена</button>
+                <button id="modal-confirm-btn" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-500">Подтвердить</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. БАЗА ДАННЫХ КОМПЛЕКТУЮЩИХ И ЗАКАЗОВ
+         * ============================================================================
+         */
+        const CATEGORIES = {
+            cpu: { id: 'cpu', name: 'Процессор', short: 'CPU', icon: '🔲' },
+            mobo: { id: 'mobo', name: 'Материнская плата', short: 'MB', icon: '🎛️' },
+            ram: { id: 'ram', name: 'Оперативная память', short: 'RAM', icon: '📟' },
+            gpu: { id: 'gpu', name: 'Видеокарта', short: 'GPU', icon: '🎮' },
+            ssd: { id: 'ssd', name: 'Накопитель SSD', short: 'SSD', icon: '💾' },
+            psu: { id: 'psu', name: 'Блок питания', short: 'PSU', icon: '⚡' }
+        };
+
+        const CATALOG = [
+            // --- ПРОЦЕССОРЫ (CPU) ---
+            { id: 'cpu_1', cat: 'cpu', name: 'AMD Ryzen 5 5600', tier: 'Бюджет', price: 130, cpuScore: 2400, gpuBonus: 0, wattage: 65, color: 0x94a3b8, rgb: false, desc: '6 ядер, отличный старт для бюджетных сборок' },
+            { id: 'cpu_2', cat: 'cpu', name: 'Intel Core i5-12400F', tier: 'Средний', price: 165, cpuScore: 2950, gpuBonus: 100, wattage: 65, color: 0x38bdf8, rgb: false, desc: '6 ядер / 12 потоков, холодный и надежный' },
+            { id: 'cpu_3', cat: 'cpu', name: 'AMD Ryzen 7 7800X3D', tier: 'Топ Игры', price: 390, cpuScore: 5400, gpuBonus: 650, wattage: 120, color: 0xf97316, rgb: true, desc: '3D V-Cache король игрового FPS' },
+            { id: 'cpu_4', cat: 'cpu', name: 'Intel Core i9-14900K', tier: 'Энтузиаст', price: 580, cpuScore: 7600, gpuBonus: 800, wattage: 253, color: 0x0ea5e9, rgb: true, desc: '24 ядра для рендера и экстремальных задач' },
+
+            // --- МАТЕРИНСКИЕ ПЛАТЫ (MOBO) ---
+            { id: 'mobo_1', cat: 'mobo', name: 'ASUS Prime B550M', tier: 'Бюджет', price: 95, mult: 1.0, wattage: 25, color: 0x334155, accent: 0x64748b, rgb: false, desc: 'Компактная плата без лишних украшений' },
+            { id: 'mobo_2', cat: 'mobo', name: 'MSI MAG B660 Tomahawk', tier: 'Средний', price: 160, mult: 1.06, wattage: 35, color: 0x1e293b, accent: 0x38bdf8, rgb: true, desc: 'Массивные радиаторы VRM и стильный дизайн' },
+            { id: 'mobo_3', cat: 'mobo', name: 'ASUS ROG Strix Z790-E', tier: 'Топ Игры', price: 310, mult: 1.14, wattage: 50, color: 0x0f172a, accent: 0xf43f5e, rgb: true, desc: 'Премиум-питание, разгон и адресная RGB подсветка' },
+            { id: 'mobo_4', cat: 'mobo', name: 'Gigabyte X670E AORUS Master', tier: 'Энтузиаст', price: 420, mult: 1.20, wattage: 60, color: 0x111827, accent: 0xf59e0b, rgb: true, desc: 'Флагманская плата с максимальной пропускной способностью' },
+
+            // --- ОПЕРАТИВНАЯ ПАМЯТЬ (RAM) ---
+            { id: 'ram_1', cat: 'ram', name: '16GB DDR4 3200MHz (2x8)', tier: 'Бюджет', price: 45, cpuScore: 400, gpuBonus: 150, sticks: 2, wattage: 10, color: 0x475569, rgb: false, desc: 'Базовый двухканальный комплект' },
+            { id: 'ram_2', cat: 'ram', name: '32GB DDR5 6000MHz RGB (2x16)', tier: 'Средний', price: 115, cpuScore: 950, gpuBonus: 350, sticks: 2, wattage: 15, color: 0x1e293b, rgb: true, desc: 'Скоростная DDR5 с яркой RGB-полосой' },
+            { id: 'ram_3', cat: 'ram', name: '64GB Corsair Dominator RGB (4x16)', tier: 'Энтузиаст', price: 240, cpuScore: 1750, gpuBonus: 600, sticks: 4, wattage: 25, color: 0xf8fafc, rgb: true, desc: '4 модуля белого цвета с индивидуальными светодиодами' },
+
+            // --- ВИДЕОКАРТЫ (GPU) ---
+            { id: 'gpu_1', cat: 'gpu', name: 'NVIDIA GTX 1660 Super 6GB', tier: 'Бюджет', price: 180, gpuScore: 2300, fans: 2, length: 0.9, wattage: 125, color: 0x334155, accent: 0x22c55e, rgb: false, desc: 'Классика для киберспорта в FullHD' },
+            { id: 'gpu_2', cat: 'gpu', name: 'NVIDIA RTX 4060 Dual 8GB', tier: 'Средний', price: 310, gpuScore: 4300, fans: 2, length: 1.0, wattage: 115, color: 0x1e293b, accent: 0x10b981, rgb: true, desc: 'DLSS 3 и низкое энергопотребление' },
+            { id: 'gpu_3', cat: 'gpu', name: 'NVIDIA RTX 4070 Ti Super 16GB', tier: 'Топ Игры', price: 760, gpuScore: 8400, fans: 3, length: 1.25, wattage: 285, color: 0x0f172a, accent: 0x38bdf8, rgb: true, desc: 'Трехвентиляторный монстр для уверенного 2K/4K гейминга' },
+            { id: 'gpu_4', cat: 'gpu', name: 'NVIDIA RTX 5080 ROG Astral 16GB', tier: 'Энтузиаст', price: 1150, gpuScore: 12600, fans: 3, length: 1.38, wattage: 360, color: 0x18181b, accent: 0xa855f7, rgb: true, desc: 'Флагманская видеокарта с неоновой подсветкой и огромным радиатором' },
+
+            // --- НАКОПИТЕЛИ (SSD) ---
+            { id: 'ssd_1', cat: 'ssd', name: '512GB Kingston NV2 NVMe', tier: 'Бюджет', price: 40, cpuScore: 200, gpuBonus: 100, wattage: 5, color: 0x2563eb, rgb: false, desc: 'Быстрая загрузка системы и программ' },
+            { id: 'ssd_2', cat: 'ssd', name: '1TB Samsung 990 PRO PCIe 4.0', tier: 'Топ Игры', price: 95, cpuScore: 500, gpuBonus: 300, wattage: 8, color: 0x0f172a, rgb: false, desc: 'Эталонная скорость чтения до 7450 МБ/с' },
+            { id: 'ssd_3', cat: 'ssd', name: '2TB Crucial T705 Gen5 Heatsink', tier: 'Энтузиаст', price: 210, cpuScore: 900, gpuBonus: 500, wattage: 12, color: 0x38bdf8, rgb: true, desc: 'Экстремальный PCIe 5.0 с радиатором' },
+
+            // --- БЛОКИ ПИТАНИЯ (PSU) ---
+            { id: 'psu_1', cat: 'psu', name: '550W DeepCool Bronze', tier: 'Бюджет', price: 55, maxWattage: 550, efficiency: 0.85, color: 0x334155, desc: 'Надежный блок для начальных и средних сборок' },
+            { id: 'psu_2', cat: 'psu', name: '750W MSI Gold Modular', tier: 'Средний', price: 105, maxWattage: 750, efficiency: 0.90, color: 0x1e293b, desc: 'Сертификат 80+ Gold, запас мощности под RTX 4070 Ti' },
+            { id: 'psu_3', cat: 'psu', name: '1000W ASUS ROG Thor Platinum', tier: 'Энтузиаст', price: 210, maxWattage: 1000, efficiency: 0.94, color: 0x090d16, desc: 'Платиновая эффективность для самых мощных систем' }
+        ];
+
+        const ORDER_TEMPLATES = [
+            {
+                title: 'Офисный и учебный ПК',
+                client: 'Алексей (Студент)',
+                desc: 'Нужен недорогой и тихий компьютер для учебы, браузера и легких игр вроде CS2.',
+                budget: 700,
+                benchType: 'gaming',
+                targetScore: 4800,
+                reward: 880,
+                reqText: '3DMark Gaming ≥ 4,800'
+            },
+            {
+                title: 'Сбалансированный ПК для FullHD',
+                client: 'Марина (Стример)',
+                desc: 'Хочу играть в новинки на высоких настройках в 1080p с комфортным FPS.',
+                budget: 1050,
+                benchType: 'gaming',
+                targetScore: 7800,
+                reward: 1320,
+                reqText: '3DMark Gaming ≥ 7,800'
+            },
+            {
+                title: 'Рабочая станция для 3D-рендера',
+                client: 'Дмитрий (Архитектор)',
+                desc: 'Работаю в Blender и Corona Render. Важна максимальная производительность процессора и памяти!',
+                budget: 1450,
+                benchType: 'cinebench',
+                targetScore: 9500,
+                reward: 1850,
+                reqText: 'Cinebench CPU ≥ 9,500'
+            },
+            {
+                title: 'Игровой зверь для 2K Ultra',
+                client: 'Артем (Киберспортсмен)',
+                desc: 'Соберите мощный ПК на базе RTX 4070 Ti или круче, чтобы тянул Cyberpunk с трассировкой лучей!',
+                budget: 1950,
+                benchType: 'gaming',
+                targetScore: 14500,
+                reward: 2450,
+                reqText: '3DMark Gaming ≥ 14,500'
+            },
+            {
+                title: 'Стресс-устойчивый сервер анализа',
+                client: 'ООО «ДатаТех»',
+                desc: 'Компьютер будет работать под 100% нагрузкой 24/7. Обязателен запас по блоку питания и прохождение стресс-теста.',
+                budget: 1650,
+                benchType: 'occt',
+                targetScore: 11000,
+                reward: 2100,
+                reqText: 'OCCT Stress ≥ 11,000 + запас БП'
+            },
+            {
+                title: 'Ультимативный 4K Флагман с RGB',
+                client: 'Виктор (Блогер)',
+                desc: 'Бюджет почти не ограничен! Хочу топовое железо, светилось чтобы всё, и рекорд в 3DMark!',
+                budget: 2950,
+                benchType: 'gaming',
+                targetScore: 21000,
+                reward: 3800,
+                reqText: '3DMark Gaming ≥ 21,000'
+            }
+        ];
+
+        /**
+         * ============================================================================
+         * 2. СОСТОЯНИЕ ИГРЫ И СОХРАНЕНИЕ
+         * ============================================================================
+         */
+        let state = {
+            balance: 1200,
+            ordersCompleted: 0,
+            inventory: [], // Массив ID купленных деталей
+            installed: {
+                cpu: null,
+                mobo: null,
+                ram: null,
+                gpu: null,
+                ssd: null,
+                psu: null
+            },
+            availableOrders: [],
+            activeOrder: null,
+            pcPoweredOn: false,
+            glassRemoved: true,
+            activeTab: 'orders',
+            shopFilter: 'all',
+            lastBenchResult: null, // { type, score, cpuScore, gpuScore, fps, passedStress, totalWattage, maxWattage }
+            benchRunning: false,
+            benchProgress: 0,
+            benchMode: 'gaming',
+            soundEnabled: true
+        };
+
+        function saveGame() {
+            try {
+                const toSave = {
+                    balance: state.balance,
+                    ordersCompleted: state.ordersCompleted,
+                    inventory: state.inventory,
+                    installed: state.installed,
+                    activeOrder: state.activeOrder,
+                    availableOrders: state.availableOrders
+                };
+                localStorage.setItem('pc_builder_3d_save_v1', JSON.stringify(toSave));
+            } catch (e) {
+                console.warn('Ошибка сохранения:', e);
+            }
+        }
+
+        function loadGame() {
+            try {
+                const raw = localStorage.getItem('pc_builder_3d_save_v1');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    state.balance = parsed.balance ?? 1200;
+                    state.ordersCompleted = parsed.ordersCompleted ?? 0;
+                    state.inventory = Array.isArray(parsed.inventory) ? parsed.inventory : [];
+                    state.installed = Object.assign({ cpu: null, mobo: null, ram: null, gpu: null, ssd: null, psu: null }, parsed.installed || {});
+                    state.activeOrder = parsed.activeOrder || null;
+                    state.availableOrders = Array.isArray(parsed.availableOrders) && parsed.availableOrders.length > 0
+                        ? parsed.availableOrders
+                        : generateOrdersList();
+                } else {
+                    state.availableOrders = generateOrdersList();
+                }
+            } catch (e) {
+                state.availableOrders = generateOrdersList();
+            }
+        }
+
+        function generateOrdersList() {
+            const list = [];
+            for (let i = 0; i < 4; i++) {
+                const tpl = ORDER_TEMPLATES[i % ORDER_TEMPLATES.length];
+                list.push(createOrderFromTemplate(tpl, i));
+            }
+            return list;
+        }
+
+        function createOrderFromTemplate(tpl, idx = 0) {
+            const variance = 0.95 + Math.random() * 0.15;
+            const budget = Math.round((tpl.budget * variance) / 10) * 10;
+            const targetScore = Math.round((tpl.targetScore * variance) / 50) * 50;
+            const reward = Math.round((budget * 1.26) / 10) * 10;
+            return {
+                uid: 'ord_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
+                title: tpl.title,
+                client: tpl.client,
+                desc: tpl.desc,
+                budget,
+                benchType: tpl.benchType,
+                targetScore,
+                reward,
+                reqText: `${getBenchName(tpl.benchType)} ≥ ${targetScore.toLocaleString('ru-RU')}`
+            };
+        }
+
+        function getBenchName(type) {
+            if (type === 'gaming') return '3DMark Gaming';
+            if (type === 'cinebench') return 'Cinebench CPU';
+            if (type === 'occt') return 'OCCT Stress';
+            return 'Бенчмарк';
+        }
+
+        /**
+         * ============================================================================
+         * 3. СИНТЕЗАТОР ЗВУКОВ (WEB AUDIO API)
+         * ============================================================================
+         */
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSound(type) {
+            if (!state.soundEnabled) return;
+            initAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'click') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                osc.start(now);
+                osc.stop(now + 0.06);
+            } else if (type === 'install') {
+                // Механический щелчок защелки + винт
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(260, now);
+                osc.frequency.setValueAtTime(640, now + 0.05);
+                osc.frequency.exponentialRampToValueAtTime(180, now + 0.16);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            } else if (type === 'buy') {
+                // Звук монетки / покупки
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, now);
+                osc.frequency.setValueAtTime(1320, now + 0.08);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'boot') {
+                // Короткий POST-сигнал спикера материнской платы
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(1000, now);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                osc.start(now);
+                osc.stop(now + 0.18);
+            } else if (type === 'error') {
+                // Ошибка / перегрузка БП
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(160, now);
+                osc.frequency.linearRampToValueAtTime(90, now + 0.35);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                osc.start(now);
+                osc.stop(now + 0.35);
+            } else if (type === 'success') {
+                // Победный аккорд
+                [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.type = 'triangle';
+                    o.frequency.setValueAtTime(freq, now + i * 0.07);
+                    g.gain.setValueAtTime(0.14, now + i * 0.07);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.35);
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.start(now + i * 0.07);
+                    o.stop(now + i * 0.07 + 0.35);
+                });
+            }
+        }
+
+        function toggleSound() {
+            state.soundEnabled = !state.soundEnabled;
+            document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+            document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+            if (state.soundEnabled) playSound('click');
+        }
+
+        /**
+         * ============================================================================
+         * 4. THREE.JS 3D СЦЕНА, ВЕРСТАК, КОРПУС ПК И МОНИТОР
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let pcGroup, glassPanelMesh, monitorScreenMesh, monitorCanvas, monitorCtx, monitorTexture;
+        let caseFans = [];
+        let rgbMaterials = [];
+        let internalRgbLight;
+        let partMeshes = {
+            cpu: null,
+            mobo: null,
+            ram: null,
+            gpu: null,
+            ssd: null,
+            psu: null
+        };
+        let gpuFans = [];
+
+        // Анимация камеры при переключении ракурсов
+        let cameraAnim = {
+            active: false,
+            targetPos: new THREE.Vector3(),
+            targetLook: new THREE.Vector3()
+        };
+
+        const CAMERA_PRESETS = {
+            overview: { pos: new THREE.Vector3(2.4, 2.3, 3.6), look: new THREE.Vector3(0.2, 0.95, 0) },
+            inside:   { pos: new THREE.Vector3(-0.35, 1.35, 2.15), look: new THREE.Vector3(-0.35, 1.15, 0) },
+            gpu:      { pos: new THREE.Vector3(0.45, 1.05, 1.55), look: new THREE.Vector3(-0.35, 0.92, 0.1) },
+            monitor:  { pos: new THREE.Vector3(1.55, 1.45, 2.1), look: new THREE.Vector3(1.55, 1.25, -0.35) }
+        };
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x090d16);
+            scene.fog = new THREE.FogExp2(0x090d16, 0.065);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(CAMERA_PRESETS.overview.pos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls (Мышь + Тачскрин)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.minDistance = 1.1;
+            controls.maxDistance = 7.5;
+            controls.maxPolarAngle = Math.PI * 0.49;
+            controls.target.copy(CAMERA_PRESETS.overview.look);
+            controls.addEventListener('start', () => {
+                cameraAnim.active = false;
+            });
+
+            // Освещение мастерской
+            const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.65);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
+            dirLight.position.set(3.5, 5.5, 4.2);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 0.5;
+            dirLight.shadow.camera.far = 15;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+
+            // Неоновый акцентный свет сбоку
+            const rimLight = new THREE.PointLight(0x38bdf8, 0.8, 8);
+            rimLight.position.set(-2.5, 2.5, -1.5);
+            scene.add(rimLight);
+
+            // Внутренняя RGB подсветка корпуса ПК
+            internalRgbLight = new THREE.PointLight(0x00ffff, 0, 2.4);
+            internalRgbLight.position.set(-0.35, 1.2, 0.15);
+            scene.add(internalRgbLight);
+
+            buildWorkbench();
+            buildPCCase();
+            buildDeskMonitor();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function buildWorkbench() {
+            // Столешница
+            const deskGeo = new THREE.BoxGeometry(6.2, 0.16, 3.0);
+            const deskMat = new THREE.MeshStandardMaterial({
+                color: 0x1e2433,
+                roughness: 0.6,
+                metalness: 0.2
+            });
+            const desk = new THREE.Mesh(deskGeo, deskMat);
+            desk.position.set(0.4, -0.08, 0);
+            desk.receiveShadow = true;
+            scene.add(desk);
+
+            // Коврик для сборки с разметкой
+            const matGeo = new THREE.BoxGeometry(3.4, 0.015, 1.8);
+            const matMat = new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                roughness: 0.85
+            });
+            const mat = new THREE.Mesh(matGeo, matMat);
+            mat.position.set(0.35, 0.008, 0.15);
+            mat.receiveShadow = true;
+            scene.add(mat);
+
+            // Неоновая окантовка коврика
+            const edgeGeo = new THREE.BoxGeometry(3.42, 0.012, 1.82);
+            const edgeMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+            const edge = new THREE.Mesh(edgeGeo, edgeMat);
+            edge.position.set(0.35, 0.006, 0.15);
+            scene.add(edge);
+
+            // Задняя стена мастерской
+            const wallGeo = new THREE.PlaneGeometry(14, 8);
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x0b1120, roughness: 0.9 });
+            const wall = new THREE.Mesh(wallGeo, wallMat);
+            wall.position.set(0, 3, -1.6);
+            scene.add(wall);
+        }
+
+        function createFanMesh(radius = 0.18, hasRgb = true) {
+            const fanGroup = new THREE.Group();
+
+            // Рамка вентилятора
+            const frameGeo = new THREE.RingGeometry(radius * 0.88, radius, 24);
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, side: THREE.DoubleSide });
+            const frame = new THREE.Mesh(frameGeo, frameMat);
+            fanGroup.add(frame);
+
+            // RGB кольцо
+            if (hasRgb) {
+                const ringGeo = new THREE.TorusGeometry(radius * 0.92, 0.012, 8, 28);
+                const rgbMat = new THREE.MeshStandardMaterial({
+                    color: 0x1e293b,
+                    emissive: 0x00ffff,
+                    emissiveIntensity: 0
+                });
+                rgbMaterials.push(rgbMat);
+                const ring = new THREE.Mesh(ringGeo, rgbMat);
+                fanGroup.add(ring);
+            }
+
+            // Крыльчатка (вращающаяся часть)
+            const bladesGroup = new THREE.Group();
+            const hubGeo = new THREE.CylinderGeometry(radius * 0.28, radius * 0.28, 0.03, 16);
+            hubGeo.rotateX(Math.PI / 2);
+            const hubMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 });
+            bladesGroup.add(new THREE.Mesh(hubGeo, hubMat));
+
+            const bladeGeo = new THREE.BoxGeometry(radius * 0.65, radius * 0.18, 0.01);
+            const bladeMat = new THREE.MeshStandardMaterial({
+                color: hasRgb ? 0x94a3b8 : 0x334155,
+                roughness: 0.4
+            });
+
+            for (let i = 0; i < 7; i++) {
+                const angle = (i / 7) * Math.PI * 2;
+                const blade = new THREE.Mesh(bladeGeo, bladeMat);
+                blade.position.set(Math.cos(angle) * radius * 0.5, Math.sin(angle) * radius * 0.5, 0);
+                blade.rotation.z = angle;
+                blade.rotation.x = 0.45;
+                bladesGroup.add(blade);
+            }
+
+            fanGroup.add(bladesGroup);
+            return { group: fanGroup, blades: bladesGroup };
+        }
+
+        function buildPCCase() {
+            pcGroup = new THREE.Group();
+            pcGroup.position.set(-0.35, 0.02, -0.05);
+            scene.add(pcGroup);
+
+            const caseW = 1.65;
+            const caseH = 1.78;
+            const caseD = 0.78;
+
+            const metalDark = new THREE.MeshStandardMaterial({
+                color: 0x161d2b,
+                metalness: 0.65,
+                roughness: 0.35
+            });
+            const metalInner = new THREE.MeshStandardMaterial({
+                color: 0x0f1522,
+                metalness: 0.5,
+                roughness: 0.5
+            });
+
+            // Ножки корпуса
+            const footGeo = new THREE.BoxGeometry(0.16, 0.05, 0.12);
+            [[-0.65, -0.3], [0.65, -0.3], [-0.65, 0.3], [0.65, 0.3]].forEach(([fx, fz]) => {
+                const foot = new THREE.Mesh(footGeo, metalDark);
+                foot.position.set(fx, 0.025, fz);
+                pcGroup.add(foot);
+            });
+
+            // Нижняя панель и кожух БП (PSU Shroud)
+            const bottom = new THREE.Mesh(new THREE.BoxGeometry(caseW, 0.04, caseD), metalDark);
+            bottom.position.set(0, 0.07, 0);
+            bottom.castShadow = true;
+            pcGroup.add(bottom);
+
+            const shroud = new THREE.Mesh(new THREE.BoxGeometry(caseW - 0.04, 0.38, caseD - 0.04), metalInner);
+            shroud.position.set(0, 0.28, 0);
+            shroud.receiveShadow = true;
+            pcGroup.add(shroud);
+
+            // Верхняя панель с пылевым фильтром
+            const top = new THREE.Mesh(new THREE.BoxGeometry(caseW, 0.05, caseD), metalDark);
+            top.position.set(0, caseH + 0.05, 0);
+            top.castShadow = true;
+            pcGroup.add(top);
+
+            // Задняя стенка (закрытая правая сторона корпуса)
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(caseW, caseH, 0.04), metalDark);
+            backWall.position.set(0, caseH / 2 + 0.05, -caseD / 2 + 0.02);
+            backWall.receiveShadow = true;
+            pcGroup.add(backWall);
+
+            // Поддон материнской платы
+            const moboTray = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.25, 0.02), metalInner);
+            moboTray.position.set(-0.15, 1.12, -0.26);
+            moboTray.receiveShadow = true;
+            pcGroup.add(moboTray);
+
+            // Левая торцевая стенка (слоты расширения GPU и задний выдув)
+            const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, caseH, caseD), metalDark);
+            rearPanel.position.set(-caseW / 2 + 0.02, caseH / 2 + 0.05, 0);
+            pcGroup.add(rearPanel);
+
+            // Передняя панель (сетка Airflow)
+            const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, caseH, caseD), metalDark);
+            frontPanel.position.set(caseW / 2 - 0.02, caseH / 2 + 0.05, 0);
+            pcGroup.add(frontPanel);
+
+            // Передние 3 RGB вентилятора
+            for (let i = 0; i < 3; i++) {
+                const fan = createFanMesh(0.19, true);
+                fan.group.rotation.y = Math.PI / 2;
+                fan.group.position.set(caseW / 2 - 0.08, 0.68 + i * 0.43, 0);
+                pcGroup.add(fan.group);
+                caseFans.push(fan.blades);
+            }
+
+            // Задний 1 RGB вентилятор
+            const rearFan = createFanMesh(0.18, true);
+            rearFan.group.rotation.y = Math.PI / 2;
+            rearFan.group.position.set(-caseW / 2 + 0.07, 1.48, -0.05);
+            pcGroup.add(rearFan.group);
+            caseFans.push(rearFan.blades);
+
+            // Боковое закаленное стекло
+            const glassGeo = new THREE.BoxGeometry(caseW - 0.04, caseH - 0.04, 0.02);
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0x93c5fd,
+                transparent: true,
+                opacity: 0.24,
+                roughness: 0.1,
+                metalness: 0.1,
+                reflectivity: 0.9
+            });
+            glassPanelMesh = new THREE.Mesh(glassGeo, glassMat);
+            glassPanelMesh.position.set(0, caseH / 2 + 0.05, caseD / 2 + 0.01);
+            glassPanelMesh.visible = !state.glassRemoved;
+            pcGroup.add(glassPanelMesh);
+        }
+
+        /**
+         * Динамическая перестройка 3D-моделей установленных комплектующих
+         */
+        function rebuild3DComponents() {
+            // Очищаем старые меши деталей
+            Object.keys(partMeshes).forEach(key => {
+                if (partMeshes[key]) {
+                    pcGroup.remove(partMeshes[key]);
+                    partMeshes[key] = null;
+                }
+            });
+            gpuFans = [];
+
+            // 1. БЛОК ПИТАНИЯ (PSU) - в нижнем кожухе слева
+            if (state.installed.psu) {
+                const item = getPartById(state.installed.psu);
+                const psuGroup = new THREE.Group();
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.48, 0.28, 0.46),
+                    new THREE.MeshStandardMaterial({ color: item.color, metalness: 0.7, roughness: 0.3 })
+                );
+                psuGroup.add(box);
+
+                // Наклейка с мощностью
+                const labelCanvas = document.createElement('canvas');
+                labelCanvas.width = 256;
+                labelCanvas.height = 128;
+                const ctx = labelCanvas.getContext('2d');
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, 256, 128);
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 6;
+                ctx.strokeRect(6, 6, 244, 116);
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 42px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(item.maxWattage + 'W', 128, 76);
+
+                const labelTex = new THREE.CanvasTexture(labelCanvas);
+                const labelMesh = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.36, 0.18),
+                    new THREE.MeshBasicMaterial({ map: labelTex })
+                );
+                labelMesh.position.set(0, 0, 0.235);
+                psuGroup.add(labelMesh);
+
+                psuGroup.position.set(-0.52, 0.25, 0.08);
+                pcGroup.add(psuGroup);
+                partMeshes.psu = psuGroup;
+            }
+
+            // 2. МАТЕРИНСКАЯ ПЛАТА (MOBO)
+            if (state.installed.mobo) {
+                const item = getPartById(state.installed.mobo);
+                const moboGroup = new THREE.Group();
+
+                // Текстолит
+                const pcb = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.86, 1.05, 0.03),
+                    new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.45, metalness: 0.3 })
+                );
+                moboGroup.add(pcb);
+
+                // Радиаторы VRM и чипсета
+                const vrmMat = new THREE.MeshStandardMaterial({ color: item.accent, metalness: 0.8, roughness: 0.25 });
+                const vrmTop = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.07), vrmMat);
+                vrmTop.position.set(-0.12, 0.42, 0.04);
+                moboGroup.add(vrmTop);
+
+                const vrmLeft = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.07), vrmMat);
+                vrmLeft.position.set(-0.34, 0.22, 0.04);
+                moboGroup.add(vrmLeft);
+
+                const chipset = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.05), vrmMat);
+                chipset.position.set(0.22, -0.32, 0.03);
+                moboGroup.add(chipset);
+
+                // RGB полоска на плате
+                if (item.rgb) {
+                    const stripMat = new THREE.MeshStandardMaterial({
+                        color: 0xffffff,
+                        emissive: item.accent,
+                        emissiveIntensity: state.pcPoweredOn ? 1.8 : 0
+                    });
+                    rgbMaterials.push(stripMat);
+                    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.75, 0.04), stripMat);
+                    strip.position.set(0.39, 0, 0.02);
+                    moboGroup.add(strip);
+                }
+
+                // Сокет CPU (база)
+                const socket = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.22, 0.22, 0.04),
+                    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 })
+                );
+                socket.position.set(-0.1, 0.22, 0.02);
+                moboGroup.add(socket);
+
+                // Слоты PCIe x16
+                const pcieSlot = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.45, 0.035, 0.04),
+                    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9 })
+                );
+                pcieSlot.position.set(-0.12, -0.14, 0.025);
+                moboGroup.add(pcieSlot);
+
+                moboGroup.position.set(-0.18, 1.12, -0.23);
+                pcGroup.add(moboGroup);
+                partMeshes.mobo = moboGroup;
+            }
+
+            // 3. ПРОЦЕССОР + БАШЕННЫЙ КУЛЕР (CPU)
+            if (state.installed.cpu) {
+                const item = getPartById(state.installed.cpu);
+                const cpuGroup = new THREE.Group();
+
+                // Крышка теплораспределителя CPU
+                const ihs = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.18, 0.18, 0.03),
+                    new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.2 })
+                );
+                cpuGroup.add(ihs);
+
+                // Радиатор кулера
+                const tower = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.34, 0.30),
+                    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.35 })
+                );
+                tower.position.set(0, 0, 0.17);
+                tower.castShadow = true;
+                cpuGroup.add(tower);
+
+                // Верхняя крышка кулера с подсветкой
+                const topCap = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.25, 0.35, 0.02),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6 })
+                );
+                topCap.position.set(0, 0, 0.325);
+                cpuGroup.add(topCap);
+
+                if (item.rgb) {
+                    const cpuRgbMat = new THREE.MeshStandardMaterial({
+                        color: 0xffffff,
+                        emissive: item.color,
+                        emissiveIntensity: state.pcPoweredOn ? 1.8 : 0
+                    });
+                    rgbMaterials.push(cpuRgbMat);
+                    const ring = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.09, 24), cpuRgbMat);
+                    ring.position.set(0, 0, 0.338);
+                    cpuGroup.add(ring);
+                }
+
+                // Вентилятор на кулере спереди
+                const coolerFan = createFanMesh(0.14, item.rgb);
+                coolerFan.group.rotation.y = Math.PI / 2;
+                coolerFan.group.position.set(0.13, 0, 0.17);
+                cpuGroup.add(coolerFan.group);
+                caseFans.push(coolerFan.blades);
+
+                cpuGroup.position.set(-0.28, 1.34, -0.20);
+                pcGroup.add(cpuGroup);
+                partMeshes.cpu = cpuGroup;
+            }
+
+            // 4. ОПЕРАТИВНАЯ ПАМЯТЬ (RAM - 2 или 4 планки)
+            if (state.installed.ram) {
+                const item = getPartById(state.installed.ram);
+                const ramGroup = new THREE.Group();
+                const count = item.sticks || 2;
+
+                for (let i = 0; i < count; i++) {
+                    const stick = new THREE.Group();
+                    const body = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.022, 0.36, 0.11),
+                        new THREE.MeshStandardMaterial({ color: item.color, metalness: 0.6, roughness: 0.3 })
+                    );
+                    stick.add(body);
+
+                    if (item.rgb) {
+                        const ledMat = new THREE.MeshStandardMaterial({
+                            color: 0xffffff,
+                            emissive: 0x38bdf8,
+                            emissiveIntensity: state.pcPoweredOn ? 1.8 : 0
+                        });
+                        rgbMaterials.push(ledMat);
+                        const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.35, 0.022), ledMat);
+                        ledBar.position.set(0, 0, 0.062);
+                        stick.add(ledBar);
+                    }
+
+                    stick.position.set(i * 0.042, 0, 0);
+                    ramGroup.add(stick);
+                }
+
+                ramGroup.position.set(-0.04, 1.34, -0.16);
+                pcGroup.add(ramGroup);
+                partMeshes.ram = ramGroup;
+            }
+
+            // 5. НАКОПИТЕЛЬ M.2 NVMe (SSD)
+            if (state.installed.ssd) {
+                const item = getPartById(state.installed.ssd);
+                const ssdGroup = new THREE.Group();
+                const ssdMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.065, 0.025),
+                    new THREE.MeshStandardMaterial({ color: item.color, metalness: 0.7, roughness: 0.3 })
+                );
+                ssdGroup.add(ssdMesh);
+                ssdGroup.position.set(-0.18, 1.07, -0.20);
+                pcGroup.add(ssdGroup);
+                partMeshes.ssd = ssdGroup;
+            }
+
+            // 6. ВИДЕОКАРТА (GPU)
+            if (state.installed.gpu) {
+                const item = getPartById(state.installed.gpu);
+                const gpuGroup = new THREE.Group();
+                const w = item.length || 1.0;
+
+                // Кожух видеокарты
+                const shroud = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, 0.14, 0.38),
+                    new THREE.MeshStandardMaterial({ color: item.color, metalness: 0.65, roughness: 0.3 })
+                );
+                shroud.castShadow = true;
+                gpuGroup.add(shroud);
+
+                // Металлический бэкплейт сверху
+                const backplate = new THREE.Mesh(
+                    new THREE.BoxGeometry(w - 0.02, 0.015, 0.37),
+                    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.25 })
+                );
+                backplate.position.set(0, 0.075, 0);
+                gpuGroup.add(backplate);
+
+                // Неоновая RGB-полоса на боковом торце видеокарты
+                if (item.rgb) {
+                    const gpuRgbMat = new THREE.MeshStandardMaterial({
+                        color: 0xffffff,
+                        emissive: item.accent,
+                        emissiveIntensity: state.pcPoweredOn ? 2.0 : 0
+                    });
+                    rgbMaterials.push(gpuRgbMat);
+                    const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.024, 0.015), gpuRgbMat);
+                    strip.position.set(0, 0.02, 0.195);
+                    gpuGroup.add(strip);
+                }
+
+                // Вентиляторы снизу видеокарты (2 или 3 шт)
+                const numFans = item.fans || 2;
+                for (let i = 0; i < numFans; i++) {
+                    const offset = ((i + 0.5) / numFans - 0.5) * (w * 0.82);
+                    const gFan = createFanMesh(0.11, false);
+                    gFan.group.rotation.x = Math.PI / 2;
+                    gFan.group.position.set(offset, -0.072, 0);
+                    gpuGroup.add(gFan.group);
+                    gpuFans.push(gFan.blades);
+                }
+
+                gpuGroup.position.set(-0.32 + (w - 1.0) * 0.45, 0.94, -0.04);
+                pcGroup.add(gpuGroup);
+                partMeshes.gpu = gpuGroup;
+            }
+
+            updatePowerVisuals();
+        }
+
+        /**
+         * Построение 3D монитора на столе справа для отображения бенчмарков
+         */
+        function buildDeskMonitor() {
+            const monGroup = new THREE.Group();
+            monGroup.position.set(1.55, 0.02, -0.45);
+            monGroup.rotation.y = -0.28;
+            scene.add(monGroup);
+
+            const standMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
+
+            // Подставка
+            const base = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.03, 0.42), standMat);
+            base.position.set(0, 0.015, 0.05);
+            monGroup.add(base);
+
+            const neck = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 0.08), standMat);
+            neck.position.set(0, 0.34, -0.1);
+            monGroup.add(neck);
+
+            // Рамка экрана (27-дюймовый монитор)
+            const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.98, 0.06), standMat);
+            bezel.position.set(0, 0.92, 0);
+            bezel.castShadow = true;
+            monGroup.add(bezel);
+
+            // Динамический 2D Canvas для текстуры экрана
+            monitorCanvas = document.createElement('canvas');
+            monitorCanvas.width = 512;
+            monitorCanvas.height = 300;
+            monitorCtx = monitorCanvas.getContext('2d');
+
+            monitorTexture = new THREE.CanvasTexture(monitorCanvas);
+            const screenMat = new THREE.MeshBasicMaterial({ map: monitorTexture });
+            monitorScreenMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.89), screenMat);
+            monitorScreenMesh.position.set(0, 0.92, 0.033);
+            monGroup.add(monitorScreenMesh);
+
+            // Клавиатура и мышь перед монитором
+            const kb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.025, 0.34), standMat);
+            kb.position.set(0, 0.015, 0.58);
+            monGroup.add(kb);
+
+            const mouse = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.24), standMat);
+            mouse.position.set(0.65, 0.02, 0.58);
+            monGroup.add(mouse);
+
+            drawMonitorScreen(0);
+        }
+
+        /**
+         * Отрисовка изображения на виртуальном 3D мониторе в реальном времени
+         */
+        function drawMonitorScreen(time) {
+            if (!monitorCtx) return;
+            const ctx = monitorCtx;
+            const w = monitorCanvas.width;
+            const h = monitorCanvas.height;
+
+            if (!state.pcPoweredOn) {
+                // Выключенный черный экран с надписью Нет сигнала
+                ctx.fillStyle = '#030712';
+                ctx.fillRect(0, 0, w, h);
+                ctx.fillStyle = '#334155';
+                ctx.font = 'bold 18px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('NO SIGNAL // ПК ВЫКЛЮЧЕН', w / 2, h / 2);
+                monitorTexture.needsUpdate = true;
+                return;
+            }
+
+            // Фон рабочего стола / теста
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, '#090d16');
+            grad.addColorStop(1, '#0f172a');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            if (state.benchRunning) {
+                // Визуализация активного бенчмарка на мониторе!
+                if (state.benchMode === 'gaming') {
+                    // 3DMark: вращающийся неоновый куб и волны FPS
+                    ctx.strokeStyle = '#38bdf8';
+                    ctx.lineWidth = 2.5;
+                    const cx = w / 2;
+                    const cy = h / 2 - 10;
+                    const size = 58 + Math.sin(time * 4) * 10;
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    ctx.rotate(time * 1.8);
+                    ctx.strokeRect(-size / 2, -size / 2, size, size);
+                    ctx.rotate(Math.PI / 4);
+                    ctx.strokeStyle = '#a855f7';
+                    ctx.strokeRect(-size / 2, -size / 2, size, size);
+                    ctx.restore();
+
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.font = 'bold 18px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('3DMARK GAMING BENCHMARK', w / 2, 34);
+                } else if (state.benchMode === 'cinebench') {
+                    // Cinebench: рендер квадратов-тайлов
+                    const cols = 12;
+                    const rows = 6;
+                    const tileW = (w - 80) / cols;
+                    const tileH = (h - 110) / rows;
+                    const totalTiles = cols * rows;
+                    const doneTiles = Math.floor((state.benchProgress / 100) * totalTiles);
+
+                    for (let i = 0; i < totalTiles; i++) {
+                        const r = Math.floor(i / cols);
+                        const c = i % cols;
+                        const tx = 40 + c * tileW;
+                        const ty = 52 + r * tileH;
+                        if (i < doneTiles) {
+                            ctx.fillStyle = `hsl(${(i * 7) % 360}, 75%, 55%)`;
+                            ctx.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+                        } else {
+                            ctx.strokeStyle = '#334155';
+                            ctx.strokeRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+                        }
+                    }
+                    ctx.fillStyle = '#fb923c';
+                    ctx.font = 'bold 18px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('CINEBENCH MULTI-CORE RENDER', w / 2, 34);
+                } else {
+                    // OCCT Stress: синусоида энергопотребления и температуры
+                    ctx.strokeStyle = '#10b981';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    for (let x = 30; x < w - 30; x += 6) {
+                        const y = h / 2 + Math.sin(x * 0.06 + time * 10) * 35;
+                        if (x === 30) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#10b981';
+                    ctx.font = 'bold 18px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('OCCT POWER & THERMAL STRESS', w / 2, 34);
+                }
+
+                // Прогресс-бар снизу экрана
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(40, h - 42, w - 80, 18);
+                ctx.fillStyle = '#22d3ee';
+                ctx.fillRect(40, h - 42, ((w - 80) * state.benchProgress) / 100, 18);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 14px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`ТЕСТИРОВАНИЕ: ${Math.round(state.benchProgress)}%`, w / 2, h - 50);
+            } else if (state.lastBenchResult) {
+                // Отображение итогового результата на мониторе
+                const res = state.lastBenchResult;
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(18, 18, w - 36, h - 36);
+
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 18px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(getBenchName(res.type).toUpperCase(), w / 2, 52);
+
+                ctx.fillStyle = '#10b981';
+                ctx.font = 'bold 48px monospace';
+                ctx.fillText(`${res.score.toLocaleString('ru-RU')} PTS`, w / 2, 122);
+
+                ctx.fillStyle = '#e2e8f0';
+                ctx.font = '16px monospace';
+                ctx.fillText(`CPU: ${res.cpuScore} | GPU: ${res.gpuScore} | ~${res.fps} FPS`, w / 2, 172);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText(`Нагрузка БП: ${res.totalWattage}W / ${res.maxWattage}W`, w / 2, 206);
+            } else {
+                // Рабочий стол Windows / OS готов к работе
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 22px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('PC BUILDER OS // СИСТЕМА ГОТОВА', w / 2, h / 2 - 15);
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '15px monospace';
+                ctx.fillText('Запустите бенчмарк во вкладке «Тесты»', w / 2, h / 2 + 20);
+            }
+
+            monitorTexture.needsUpdate = true;
+        }
+
+        function updatePowerVisuals() {
+            const isOn = state.pcPoweredOn;
+            internalRgbLight.intensity = isOn ? 1.4 : 0;
+            rgbMaterials.forEach(mat => {
+                if (mat) mat.emissiveIntensity = isOn ? 1.8 : 0;
+            });
+            drawMonitorScreen(0);
+        }
+
+        function setCameraPreset(presetName) {
+            playSound('click');
+            const p = CAMERA_PRESETS[presetName];
+            if (!p) return;
+
+            cameraAnim.active = true;
+            cameraAnim.targetPos.copy(p.pos);
+            cameraAnim.targetLook.copy(p.look);
+
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                const active = btn.dataset.cam === presetName;
+                btn.className = active
+                    ? 'cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 transition'
+                    : 'cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 transition';
+            });
+        }
+
+        function toggleGlassPanel() {
+            playSound('click');
+            state.glassRemoved = !state.glassRemoved;
+            if (glassPanelMesh) {
+                glassPanelMesh.visible = !state.glassRemoved;
+            }
+            const span = document.getElementById('glass-state-text');
+            span.textContent = state.glassRemoved ? 'Снято' : 'Закрыто';
+            span.className = state.glassRemoved ? 'text-amber-400' : 'text-emerald-400';
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * ============================================================================
+         * 5. ЛОГИКА ИГРЫ: ПОКУПКА, УСТАНОВКА, РАСЧЕТЫ И БЕНЧМАРКИ
+         * ============================================================================
+         */
+        function getPartById(id) {
+            return CATALOG.find(item => item.id === id) || null;
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                info: 'border-cyan-500/50 text-cyan-200',
+                success: 'border-emerald-500/60 text-emerald-200',
+                error: 'border-rose-500/60 text-rose-200'
+            };
+            el.className = `glass-panel px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold border ${colors[type] || colors.info} shadow-lg transition-all duration-300 transform translate-y-0 opacity-100 text-center`;
+            el.textContent = msg;
+            container.appendChild(el);
+
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(-10px)';
+                setTimeout(() => el.remove(), 300);
+            }, 2600);
+        }
+
+        function buyPart(partId, autoInstall = false) {
+            const part = getPartById(partId);
+            if (!part) return;
+
+            if (state.balance < part.price) {
+                playSound('error');
+                showToast('Недостаточно средств на балансе!', 'error');
+                return;
+            }
+
+            state.balance -= part.price;
+            state.inventory.push(part.id);
+            playSound('buy');
+
+            if (autoInstall) {
+                installPartFromInventory(state.inventory.length - 1);
+            } else {
+                showToast(`Куплено: ${part.name}`, 'success');
+                saveGame();
+                renderUI();
+            }
+        }
+
+        function installPartFromInventory(invIndex) {
+            const partId = state.inventory[invIndex];
+            const part = getPartById(partId);
+            if (!part) return;
+
+            if (state.pcPoweredOn) {
+                state.pcPoweredOn = false;
+                state.benchRunning = false;
+                showToast('ПК выключен для безопасной установки детали', 'info');
+            }
+
+            // Если слот занят — возвращаем старую деталь на склад
+            const prevId = state.installed[part.cat];
+            if (prevId) {
+                state.inventory.push(prevId);
+            }
+
+            // Убираем новую деталь со склада и ставим в слот
+            state.inventory.splice(invIndex, 1);
+            state.installed[part.cat] = part.id;
+            state.lastBenchResult = null;
+
+            playSound('install');
+            rebuild3DComponents();
+            saveGame();
+            renderUI();
+            showToast(`Установлено: ${part.name}`, 'success');
+        }
+
+        function uninstallPart(cat) {
+            const partId = state.installed[cat];
+            if (!partId) return;
+
+            if (state.pcPoweredOn) {
+                state.pcPoweredOn = false;
+                state.benchRunning = false;
+            }
+
+            state.inventory.push(partId);
+            state.installed[cat] = null;
+            state.lastBenchResult = null;
+
+            playSound('click');
+            rebuild3DComponents();
+            saveGame();
+            renderUI();
+        }
+
+        function getBuildStats() {
+            const installedList = Object.values(state.installed).map(getPartById).filter(Boolean);
+            const count = installedList.length;
+            const totalCost = installedList.reduce((sum, p) => sum + p.price, 0);
+            const totalWattage = installedList.reduce((sum, p) => sum + (p.wattage || 0), 0);
+
+            const psu = getPartById(state.installed.psu);
+            const maxWattage = psu ? psu.maxWattage : 0;
+
+            return { count, totalCost, totalWattage, maxWattage };
+        }
+
+        function togglePCPower() {
+            const stats = getBuildStats();
+            if (!state.pcPoweredOn) {
+                if (stats.count < 6) {
+                    playSound('error');
+                    showToast(`Установите все 6 комплектующих (${stats.count}/6)!`, 'error');
+                    return;
+                }
+                state.pcPoweredOn = true;
+                playSound('boot');
+                showToast('ПК успешно запущен!', 'success');
+            } else {
+                state.pcPoweredOn = false;
+                state.benchRunning = false;
+                playSound('click');
+                showToast('Питание ПК отключено', 'info');
+            }
+            updatePowerVisuals();
+            renderUI();
+        }
+
+        function startBenchmark(mode) {
+            if (!state.pcPoweredOn) {
+                playSound('error');
+                showToast('Сначала включите ПК!', 'error');
+                return;
+            }
+            if (state.benchRunning) return;
+
+            state.benchMode = mode;
+            state.benchRunning = true;
+            state.benchProgress = 0;
+            state.lastBenchResult = null;
+            playSound('click');
+
+            // Плавно направляем камеру на монитор для зрелищности
+            setCameraPreset('monitor');
+            renderUI();
+
+            const interval = setInterval(() => {
+                if (!state.pcPoweredOn || !state.benchRunning) {
+                    clearInterval(interval);
+                    state.benchRunning = false;
+                    renderUI();
+                    return;
+                }
+
+                state.benchProgress += 4;
+                if (state.benchProgress >= 100) {
+                    state.benchProgress = 100;
+                    clearInterval(interval);
+                    finishBenchmark();
+                } else {
+                    renderUI();
+                }
+            }, 120);
+        }
+
+        function finishBenchmark() {
+            state.benchRunning = false;
+
+            const cpu = getPartById(state.installed.cpu);
+            const mobo = getPartById(state.installed.mobo);
+            const ram = getPartById(state.installed.ram);
+            const gpu = getPartById(state.installed.gpu);
+            const ssd = getPartById(state.installed.ssd);
+            const psu = getPartById(state.installed.psu);
+
+            const stats = getBuildStats();
+            const mult = mobo ? mobo.mult : 1.0;
+
+            // Проверка блока питания (перегрузка в OCCT или при пиковой нагрузке)
+            const peakWattage = Math.round(stats.totalWattage * (state.benchMode === 'occt' ? 1.15 : 1.0));
+            if (peakWattage > psu.maxWattage) {
+                state.pcPoweredOn = false;
+                state.lastBenchResult = null;
+                updatePowerVisuals();
+                playSound('error');
+                showToast(`АВАРИЯ БП! Нагрузка ${peakWattage}W превысила лимит ${psu.maxWattage}W!`, 'error');
+                renderUI();
+                return;
+            }
+
+            // Расчет баллов в зависимости от выбранного бенчмарка
+            const rawCpu = Math.round((cpu.cpuScore + ram.cpuScore + ssd.cpuScore) * mult);
+            const rawGpu = Math.round((gpu.gpuScore + cpu.gpuBonus + ram.gpuBonus + ssd.gpuBonus) * mult);
+
+            let totalScore = 0;
+            if (state.benchMode === 'gaming') {
+                // 3DMark: упор на видеокарту (70%) + процессор (30%)
+                totalScore = Math.round(rawGpu * 1.15 + rawCpu * 0.45);
+            } else if (state.benchMode === 'cinebench') {
+                // Cinebench: упор на процессор и память (85%) + ускорение GPU (15%)
+                totalScore = Math.round(rawCpu * 1.35 + rawGpu * 0.15);
+            } else {
+                // OCCT Stress: сбалансированный индекс + бонус за запас эффективности БП
+                const headroomBonus = Math.round((psu.maxWattage - stats.totalWattage) * 2.5);
+                totalScore = Math.round(rawCpu * 0.75 + rawGpu * 0.65 + headroomBonus);
+            }
+
+            const estFps = Math.max(30, Math.round(rawGpu / 68));
+
+            state.lastBenchResult = {
+                type: state.benchMode,
+                score: totalScore,
+                cpuScore: rawCpu,
+                gpuScore: rawGpu,
+                fps: estFps,
+                totalWattage: stats.totalWattage,
+                maxWattage: psu.maxWattage
+            };
+
+            playSound('success');
+            drawMonitorScreen(0);
+            showToast(`Тест завершен: ${totalScore.toLocaleString('ru-RU')} баллов!`, 'success');
+            renderUI();
+        }
+
+        /**
+         * Работа с заказами
+         */
+        function acceptOrder(uid) {
+            if (state.activeOrder) {
+                playSound('error');
+                showToast('Сначала завершите или отмените текущий заказ!', 'error');
+                return;
+            }
+            const idx = state.availableOrders.findIndex(o => o.uid === uid);
+            if (idx === -1) return;
+
+            state.activeOrder = state.availableOrders[idx];
+            state.availableOrders.splice(idx, 1);
+
+            // Пополняем список доступных заказов
+            const nextTpl = ORDER_TEMPLATES[(state.ordersCompleted + state.availableOrders.length + 1) % ORDER_TEMPLATES.length];
+            state.availableOrders.push(createOrderFromTemplate(nextTpl, Date.now()));
+
+            playSound('click');
+            saveGame();
+            renderUI();
+            showToast(`Заказ принят: ${state.activeOrder.title}`, 'info');
+        }
+
+        function cancelActiveOrder() {
+            if (!state.activeOrder) return;
+            state.activeOrder = null;
+            playSound('click');
+            saveGame();
+            renderUI();
+            showToast('Заказ отменен', 'info');
+        }
+
+        function checkOrderReadiness() {
+            if (!state.activeOrder) return { ready: false, reasons: [] };
+            const ord = state.activeOrder;
+            const stats = getBuildStats();
+            const reasons = [];
+
+            const partsOk = stats.count === 6;
+            if (!partsOk) reasons.push(`Не все детали (${stats.count}/6)`);
+
+            const budgetOk = stats.totalCost <= ord.budget;
+            if (!budgetOk) reasons.push(`Превышен бюджет ($${stats.totalCost} > $${ord.budget})`);
+
+            const benchOk = state.lastBenchResult &&
+                state.lastBenchResult.type === ord.benchType &&
+                state.lastBenchResult.score >= ord.targetScore;
+            if (!benchOk) reasons.push(`Нужен тест ${getBenchName(ord.benchType)} ≥ ${ord.targetScore}`);
+
+            return {
+                ready: partsOk && budgetOk && benchOk,
+                partsOk,
+                budgetOk,
+                benchOk,
+                reasons
+            };
+        }
+
+        function submitOrder() {
+            const check = checkOrderReadiness();
+            if (!check.ready) {
+                playSound('error');
+                showToast(check.reasons[0] || 'Условия заказа не выполнены', 'error');
+                return;
+            }
+
+            const ord = state.activeOrder;
+            const stats = getBuildStats();
+            // Бонус за экономию бюджета (25% от сэкономленных средств)
+            const saved = Math.max(0, ord.budget - stats.totalCost);
+            const bonus = Math.round(saved * 0.25);
+            const totalPayout = ord.reward + bonus;
+
+            state.balance += totalPayout;
+            state.ordersCompleted += 1;
+
+            // Отдаем собранный ПК клиенту (очищаем слоты корпуса)
+            state.installed = { cpu: null, mobo: null, ram: null, gpu: null, ssd: null, psu: null };
+            state.pcPoweredOn = false;
+            state.lastBenchResult = null;
+            state.activeOrder = null;
+
+            playSound('success');
+            rebuild3DComponents();
+            saveGame();
+            renderUI();
+            showToast(`Заказ сдан! Получено $${totalPayout.toLocaleString('ru-RU')}${bonus > 0 ? ` (вкл. бонус $${bonus})` : ''}`, 'success');
+        }
+
+        function confirmResetProgress() {
+            document.getElementById('modal-title').textContent = 'Сброс прогресса';
+            document.getElementById('modal-text').textContent = 'Весь ваш баланс, купленные комплектующие и выполненные заказы будут сброшены к начальным значениям. Продолжить?';
+            const btn = document.getElementById('modal-confirm-btn');
+            btn.onclick = () => {
+                localStorage.removeItem('pc_builder_3d_save_v1');
+                state.balance = 1200;
+                state.ordersCompleted = 0;
+                state.inventory = [];
+                state.installed = { cpu: null, mobo: null, ram: null, gpu: null, ssd: null, psu: null };
+                state.activeOrder = null;
+                state.pcPoweredOn = false;
+                state.lastBenchResult = null;
+                state.availableOrders = generateOrdersList();
+                rebuild3DComponents();
+                saveGame();
+                closeModal();
+                renderUI();
+                showToast('Прогресс сброшен', 'info');
+            };
+            document.getElementById('modal-overlay').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-overlay').classList.add('hidden');
+        }
+
+        /**
+         * ============================================================================
+         * 6. ОТРИСОВКА UI (ВКЛАДКИ: ЗАКАЗЫ, МАГАЗИН, СБОРКА, ТЕСТЫ)
+         * ============================================================================
+         */
+        let drawerMinimized = false;
+
+        function toggleDrawerSize() {
+            const drawer = document.getElementById('main-drawer');
+            const chevron = document.getElementById('drawer-chevron');
+            drawerMinimized = !drawerMinimized;
+            if (drawerMinimized) {
+                drawer.style.height = '64px';
+                chevron.style.transform = 'rotate(180deg)';
+            } else {
+                drawer.style.height = '46vh';
+                chevron.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        function switchTab(tabName) {
+            playSound('click');
+            state.activeTab = tabName;
+            if (drawerMinimized) toggleDrawerSize();
+
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const active = btn.dataset.tab === tabName;
+                btn.className = active
+                    ? 'tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold transition bg-cyan-500 text-slate-950 shadow-md'
+                    : 'tab-btn flex-1 py-2 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition';
+            });
+
+            renderUI();
+        }
+
+        function setShopFilter(cat) {
+            playSound('click');
+            state.shopFilter = cat;
+            renderUI();
+        }
+
+        function renderUI() {
+            // Обновляем верхнюю панель
+            document.getElementById('ui-balance').textContent = '$' + state.balance.toLocaleString('ru-RU');
+            document.getElementById('ui-orders-done').textContent = state.ordersCompleted;
+
+            const stats = getBuildStats();
+            document.getElementById('tab-build-count').textContent = `(${stats.count}/6)`;
+
+            // Обновляем мини-баннер активного заказа
+            const banner = document.getElementById('active-order-banner');
+            if (state.activeOrder) {
+                const ord = state.activeOrder;
+                const check = checkOrderReadiness();
+                banner.classList.remove('hidden');
+                document.getElementById('banner-title').textContent = ord.title;
+                document.getElementById('banner-reward').textContent = `+$${ord.reward}`;
+                
+                const bEl = document.getElementById('banner-budget');
+                bEl.textContent = `$${stats.totalCost} / $${ord.budget}`;
+                bEl.className = `mono font-semibold ${check.budgetOk ? 'text-emerald-400' : 'text-rose-400'}`;
+
+                document.getElementById('banner-bench-type').textContent = ord.benchType === 'gaming' ? '3DMark' : (ord.benchType === 'cinebench' ? 'Cinebench' : 'OCCT');
+                const curScore = (state.lastBenchResult && state.lastBenchResult.type === ord.benchType) ? state.lastBenchResult.score : 0;
+                const benchEl = document.getElementById('banner-bench');
+                benchEl.textContent = `${curScore} / ${ord.targetScore}`;
+                benchEl.className = `mono font-semibold ${check.benchOk ? 'text-emerald-400' : 'text-amber-300'}`;
+
+                const pEl = document.getElementById('banner-parts');
+                pEl.textContent = `${stats.count} / 6`;
+                pEl.className = `mono font-semibold ${check.partsOk ? 'text-emerald-400' : 'text-slate-200'}`;
+            } else {
+                banner.classList.add('hidden');
+            }
+
+            const container = document.getElementById('drawer-content');
+            if (state.activeTab === 'orders') renderOrdersTab(container);
+            else if (state.activeTab === 'shop') renderShopTab(container);
+            else if (state.activeTab === 'build') renderBuildTab(container);
+            else if (state.activeTab === 'bench') renderBenchTab(container);
+        }
+
+        function renderOrdersTab(container) {
+            let html = '';
+
+            // Блок активного заказа
+            if (state.activeOrder) {
+                const ord = state.activeOrder;
+                const check = checkOrderReadiness();
+                const stats = getBuildStats();
+
+                html += `
+                <div class="glass-card rounded-2xl p-3.5 border-l-4 border-l-cyan-400 space-y-2.5">
+                    <div class="flex justify-between items-start gap-2">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">В работе</span>
+                            <h3 class="text-sm font-bold text-white mt-1">${ord.title}</h3>
+                            <p class="text-xs text-slate-400">Клиент: ${ord.client}</p>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[11px] text-slate-400">Оплата</div>
+                            <div class="mono font-bold text-emerald-400 text-base">$${ord.reward}</div>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-300 leading-relaxed">${ord.desc}</p>
+
+                    <div class="bg-slate-900/70 rounded-xl p-2.5 space-y-1.5 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-300">1. Установлены все детали:</span>
+                            <span class="mono font-bold ${check.partsOk ? 'text-emerald-400' : 'text-amber-400'}">${stats.count}/6 ${check.partsOk ? '✓' : ''}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-300">2. Лимит бюджета клиента:</span>
+                            <span class="mono font-bold ${check.budgetOk ? 'text-emerald-400' : 'text-rose-400'}">$${stats.totalCost} / $${ord.budget} ${check.budgetOk ? '✓' : '✗'}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-300">3. ${ord.reqText}:</span>
+                            <span class="mono font-bold ${check.benchOk ? 'text-emerald-400' : 'text-amber-400'}">
+                                ${state.lastBenchResult && state.lastBenchResult.type === ord.benchType ? state.lastBenchResult.score : 0} ${check.benchOk ? '✓' : ''}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-2 pt-1">
+                        <button onclick="submitOrder()" ${check.ready ? '' : 'disabled'} class="flex-1 py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 btn-3d">
+                            ${check.ready ? 'Сдать ПК клиенту и получить оплату' : 'Выполните условия заказа'}
+                        </button>
+                        <button onclick="cancelActiveOrder()" class="py-2.5 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-rose-900/50 text-slate-300 hover:text-rose-300 btn-3d" title="Отказаться от заказа">
+                            Отмена
+                        </button>
+                    </div>
+                </div>`;
+            }
+
+            html += `<div class="flex items-center justify-between px-1">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Доступные заказы (${state.availableOrders.length})</h4>
+                <button onclick="confirmResetProgress()" class="text-[11px] text-slate-500 hover:text-rose-400 underline">Сброс игры</button>
+            </div>`;
+
+            state.availableOrders.forEach(ord => {
+                html += `
+                <div class="glass-card rounded-2xl p-3.5 space-y-2">
+                    <div class="flex justify-between items-start gap-2">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">${ord.title}</h3>
+                            <p class="text-[11px] text-slate-400">${ord.client}</p>
+                        </div>
+                        <span class="mono font-bold text-emerald-400 text-sm bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-xl">+$${ord.reward}</span>
+                    </div>
+                    <p class="text-xs text-slate-300">${ord.desc}</p>
+                    <div class="flex flex-wrap gap-1.5 pt-1">
+                        <span class="text-[11px] mono bg-slate-900/80 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60">Бюджет: $${ord.budget}</span>
+                        <span class="text-[11px] mono bg-cyan-950/60 text-cyan-300 px-2 py-1 rounded-lg border border-cyan-500/30">${ord.reqText}</span>
+                    </div>
+                    <button onclick="acceptOrder('${ord.uid}')" ${state.activeOrder ? 'disabled' : ''} class="w-full mt-1 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/40 btn-3d">
+                        ${state.activeOrder ? 'Завершите активный заказ' : 'Взять заказ в работу'}
+                    </button>
+                </div>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        function renderShopTab(container) {
+            const filters = [
+                { id: 'all', label: 'Все' },
+                { id: 'cpu', label: 'CPU' },
+                { id: 'mobo', label: 'Платы' },
+                { id: 'ram', label: 'ОЗУ' },
+                { id: 'gpu', label: 'Видео' },
+                { id: 'ssd', label: 'SSD' },
+                { id: 'psu', label: 'БП' }
+            ];
+
+            let html = `<div class="flex gap-1 overflow-x-auto no-scrollbar pb-1">`;
+            filters.forEach(f => {
+                const active = state.shopFilter === f.id;
+                html += `<button onclick="setShopFilter('${f.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${active ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'}">${f.label}</button>`;
+            });
+            html += `</div>`;
+
+            const items = state.shopFilter === 'all' ? CATALOG : CATALOG.filter(i => i.cat === state.shopFilter);
+
+            items.forEach(item => {
+                const canAfford = state.balance >= item.price;
+                const catInfo = CATEGORIES[item.cat];
+                let statBadge = '';
+                if (item.cat === 'cpu') statBadge = `CPU: ${item.cpuScore} | ${item.wattage}W`;
+                else if (item.cat === 'gpu') statBadge = `GPU: ${item.gpuScore} | ${item.wattage}W`;
+                else if (item.cat === 'mobo') statBadge = `Множитель x${item.mult.toFixed(2)}`;
+                else if (item.cat === 'ram') statBadge = `+${item.cpuScore} CPU / +${item.gpuBonus} GPU`;
+                else if (item.cat === 'ssd') statBadge = `+${item.cpuScore} CPU / +${item.gpuBonus} GPU`;
+                else if (item.cat === 'psu') statBadge = `Мощность: ${item.maxWattage}W`;
+
+                html += `
+                <div class="glass-card rounded-2xl p-3 space-y-2">
+                    <div class="flex justify-between items-start gap-2">
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-900 text-cyan-400 border border-slate-700">${catInfo.short}</span>
+                                <span class="text-[10px] font-semibold text-amber-400">${item.tier}</span>
+                            </div>
+                            <h4 class="text-sm font-bold text-white mt-1">${item.name}</h4>
+                        </div>
+                        <span class="mono font-bold text-emerald-400 text-sm">$${item.price}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">${item.desc}</p>
+                    <div class="flex items-center justify-between gap-2 pt-1">
+                        <span class="mono text-[11px] text-slate-300 bg-slate-900/70 px-2 py-1 rounded-lg">${statBadge}</span>
+                        <div class="flex gap-1.5">
+                            <button onclick="buyPart('${item.id}', false)" ${canAfford ? '' : 'disabled'} class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 btn-3d">
+                                На склад
+                            </button>
+                            <button onclick="buyPart('${item.id}', true)" ${canAfford ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 btn-3d">
+                                Купить и поставить
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        function renderBuildTab(container) {
+            const stats = getBuildStats();
+            const wattOk = stats.maxWattage >= stats.totalWattage;
+
+            let html = `
+            <div class="glass-card rounded-2xl p-3 flex items-center justify-between text-xs">
+                <div>
+                    <div class="text-slate-400">Стоимость сборки</div>
+                    <div class="mono font-bold text-white text-sm">$${stats.totalCost}</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-slate-400">Потребление / БП</div>
+                    <div class="mono font-bold text-sm ${wattOk ? 'text-emerald-400' : 'text-rose-400'}">${stats.totalWattage}W / ${stats.maxWattage}W</div>
+                </div>
+            </div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">Слоты в корпусе (${stats.count}/6)</h4>
+            <div class="space-y-2">`;
+
+            Object.values(CATEGORIES).forEach(cat => {
+                const instId = state.installed[cat.id];
+                const part = getPartById(instId);
+
+                if (part) {
+                    html += `
+                    <div class="glass-card rounded-2xl p-2.5 flex items-center justify-between gap-2 border-l-4 border-l-emerald-500">
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase text-emerald-400">${cat.name}</div>
+                            <div class="text-xs font-bold text-white truncate">${part.name}</div>
+                            <div class="mono text-[11px] text-slate-400">$${part.price} • ${part.wattage ? part.wattage + 'W' : part.maxWattage + 'W'}</div>
+                        </div>
+                        <button onclick="uninstallPart('${cat.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 shrink-0 btn-3d">
+                            Снять
+                        </button>
+                    </div>`;
+                } else {
+                    html += `
+                    <div class="rounded-2xl p-2.5 flex items-center justify-between gap-2 border border-dashed border-slate-700 bg-slate-900/40">
+                        <div>
+                            <div class="text-[10px] font-bold uppercase text-slate-500">${cat.name}</div>
+                            <div class="text-xs text-slate-400">Слот пуст</div>
+                        </div>
+                        <button onclick="setShopFilter('${cat.id}'); switchTab('shop')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 shrink-0 btn-3d">
+                            Выбрать
+                        </button>
+                    </div>`;
+                }
+            });
+
+            html += `</div><h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 px-1 pt-2">Склад комплектующих (${state.inventory.length})</h4>`;
+
+            if (state.inventory.length === 0) {
+                html += `<div class="text-center py-4 text-xs text-slate-500">На складе пусто. Купите детали во вкладке «Магазин».</div>`;
+            } else {
+                state.inventory.forEach((partId, idx) => {
+                    const part = getPartById(partId);
+                    if (!part) return;
+                    html += `
+                    <div class="glass-card rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold text-cyan-400">${CATEGORIES[part.cat].name}</div>
+                            <div class="text-xs font-bold text-white truncate">${part.name}</div>
+                        </div>
+                        <button onclick="installPartFromInventory(${idx})" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 shrink-0 btn-3d">
+                            Установить
+                        </button>
+                    </div>`;
+                });
+            }
+
+            container.innerHTML = html;
+        }
+
+        function renderBenchTab(container) {
+            const stats = getBuildStats();
+            const isReady = stats.count === 6;
+
+            let html = `
+            <div class="glass-card rounded-2xl p-3.5 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">Управление питанием ПК</h3>
+                        <p class="text-[11px] text-slate-400">
+                            ${isReady ? (state.pcPoweredOn ? 'Система запущена и готова к тестам' : 'Сборка завершена, можно включать') : `Сначала установите все 6 деталей (${stats.count}/6)`}
+                        </p>
+                    </div>
+                    <button onclick="togglePCPower()" ${isReady ? '' : 'disabled'} class="px-4 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2 btn-3d ${state.pcPoweredOn ? 'bg-emerald-500 text-slate-950 pc-on-glow' : 'bg-slate-800 text-cyan-300 border border-cyan-500/40'}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9"/></svg>
+                        ${state.pcPoweredOn ? 'Выключить ПК' : 'Запустить ПК'}
+                    </button>
+                </div>
+            </div>
+
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">Выберите бенчмарк</h4>
+            <div class="space-y-2">
+                <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-bold text-cyan-300">🎮 3DMark Gaming (Игровой тест)</div>
+                        <div class="text-[11px] text-slate-400">Оценка видеокарты, FPS и игровой производительности</div>
+                    </div>
+                    <button onclick="startBenchmark('gaming')" ${(!state.pcPoweredOn || state.benchRunning) ? 'disabled' : ''} class="px-3 py-2 rounded-xl text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 shrink-0 btn-3d">
+                        Запуск
+                    </button>
+                </div>
+
+                <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-bold text-amber-300">🔲 Cinebench CPU (Многопоточный рендер)</div>
+                        <div class="text-[11px] text-slate-400">Тяжелый рендеринг силами процессора и оперативной памяти</div>
+                    </div>
+                    <button onclick="startBenchmark('cinebench')" ${(!state.pcPoweredOn || state.benchRunning) ? 'disabled' : ''} class="px-3 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shrink-0 btn-3d">
+                        Запуск
+                    </button>
+                </div>
+
+                <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-bold text-emerald-300">⚡ OCCT Power & Stress (Стресс-тест)</div>
+                        <div class="text-[11px] text-slate-400">Пиковая нагрузка на блок питания (требует запас Вт)</div>
+                    </div>
+                    <button onclick="startBenchmark('occt')" ${(!state.pcPoweredOn || state.benchRunning) ? 'disabled' : ''} class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shrink-0 btn-3d">
+                        Запуск
+                    </button>
+                </div>
+            </div>`;
+
+            if (state.benchRunning) {
+                html += `
+                <div class="glass-card rounded-2xl p-3.5 border border-cyan-500/40 space-y-2">
+                    <div class="flex justify-between text-xs font-bold">
+                        <span class="text-cyan-300">Выполняется ${getBenchName(state.benchMode)}...</span>
+                        <span class="mono text-white">${Math.round(state.benchProgress)}%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                        <div class="h-full bg-gradient-to-r from-cyan-400 to-purple-500 transition-all duration-100" style="width: ${state.benchProgress}%"></div>
+                    </div>
+                </div>`;
+            } else if (state.lastBenchResult) {
+                const r = state.lastBenchResult;
+                html += `
+                <div class="glass-card rounded-2xl p-3.5 border border-emerald-500/40 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-400 uppercase">Результат: ${getBenchName(r.type)}</span>
+                        <span class="mono text-lg font-extrabold text-white">${r.score.toLocaleString('ru-RU')} pts</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 text-center bg-slate-900/70 p-2 rounded-xl text-[11px]">
+                        <div>
+                            <div class="text-slate-400">CPU Баллы</div>
+                            <div class="mono font-bold text-slate-200">${r.cpuScore}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-400">GPU Баллы</div>
+                            <div class="mono font-bold text-slate-200">${r.gpuScore}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-400">Средний FPS</div>
+                            <div class="mono font-bold text-cyan-300">~${r.fps} FPS</div>
+                        </div>
+                    </div>
+                </div>`;
+            }
+
+            container.innerHTML = html;
+        }
+
+        /**
+         * ============================================================================
+         * 7. ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ И ЗАПУСК ПРИЛОЖЕНИЯ
+         * ============================================================================
+         */
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+
+            // Плавный перелет камеры к выбранному пресету
+            if (cameraAnim.active && controls) {
+                camera.position.lerp(cameraAnim.targetPos, 0.08);
+                controls.target.lerp(cameraAnim.targetLook, 0.08);
+                if (camera.position.distanceTo(cameraAnim.targetPos) < 0.02) {
+                    cameraAnim.active = false;
+                }
+            }
+
+            if (controls) controls.update();
+
+            // Анимация вентиляторов и переливающейся RGB подсветки при включенном ПК
+            if (state.pcPoweredOn) {
+                const fanSpeed = state.benchRunning ? 22 : 10;
+                caseFans.forEach(blades => {
+                    if (blades) blades.rotation.z += dt * fanSpeed;
+                });
+                gpuFans.forEach(blades => {
+                    if (blades) blades.rotation.z += dt * (fanSpeed * 1.2);
+                });
+
+                // Плавная радужная пульсация RGB внутри корпуса
+                const hue = (elapsed * 0.15) % 1;
+                if (internalRgbLight) {
+                    internalRgbLight.color.setHSL(hue, 0.85, 0.55);
+                }
+
+                // Обновляем анимацию на экране 3D-монитора во время теста
+                if (state.benchRunning) {
+                    drawMonitorScreen(elapsed);
+                }
+            }
+
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        window.onload = function () {
+            loadGame();
+            init3D();
+            rebuild3DComponents();
+            renderUI();
+            animate();
+        };
+    </script>
+</body>
+</html>

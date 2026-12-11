@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Мои мини-игры</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: var(--tg-theme-bg-color, #17212b);
+      color: var(--tg-theme-text-color, #ffffff);
+      padding: 16px;
+      min-height: 100vh;
+    }
+    h1 { font-size: 22px; margin-bottom: 14px; }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .game-item {
+      background: var(--tg-theme-secondary-bg-color, #242f3d);
+      border: none;
+      border-radius: 12px;
+      padding: 14px;
+      color: inherit;
+      font-size: 17px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .card {
+      display: none;
+      background: var(--tg-theme-secondary-bg-color, #242f3d);
+      border-radius: 16px;
+      padding: 18px;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-emoji { font-size: 56px; line-height: 1; text-align: center; }
+    .card-title { font-size: 22px; font-weight: 700; }
+    .card-desc { font-size: 14px; opacity: 0.85; line-height: 1.45; }
+    .btn {
+      background: var(--tg-theme-button-color, #2ea6ff);
+      color: var(--tg-theme-button-text-color, #ffffff);
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      width: 100%;
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.12);
+      color: inherit;
+    }
+    #player {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 100;
+      flex-direction: column;
+    }
+    #topbar {
+      height: 44px;
+      background: #111;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+    }
+    iframe { flex: 1; width: 100%; border: none; }
+  </style>
+</head>
+<body>
+
+  <!-- Экран 1: Список игр -->
+  <div id="screen-list">
+    <h1>🎮 Игры</h1>
+    <div id="games-buttons" class="list"></div>
+  </div>
+
+  <!-- Экран 2: Карточка выбранной игры -->
+  <div id="screen-card" class="card">
+    <div id="card-emoji" class="card-emoji"></div>
+    <div id="card-title" class="card-title"></div>
+    <div id="card-desc" class="card-desc"></div>
+    <button id="play-btn" class="btn">▶️ Играть</button>
+    <button class="btn btn-secondary" onclick="showList()">← Назад к списку</button>
+  </div>
+
+  <!-- Экран 3: Окно запущенной игры -->
+  <div id="player">
+    <div id="topbar">
+      <button class="btn" style="width:auto;padding:6px 12px;font-size:13px;" onclick="closeGame()">← Закрыть</button>
+      <span id="player-title" style="font-size:14px;font-weight:600;"></span>
+    </div>
+    <iframe id="game-frame" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+    if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+
+    const GAMES = [
+      {
+        title: "Закулисье: 3 Дня",
+        icon: "🔦",
+        desc: "3D-хоррор на выживание: обыскивайте столы, открывайте замки на выходе, следите за фонариком и прячьтесь от Сущности.",
+        url: "Закулисье 3 Дня — 3D Хоррор Игра (2).html"
+      },
+      {
+        title: "PC Builder 3D",
+        icon: "🖥️",
+        desc: "3D-симулятор сборки ПК: покупайте комплектующие, собирайте корпус, запускайте тесты на мониторе и выполняйте заказы.",
+        url: "PC Builder 3D - Симулятор Сборки ПК.html"
+      },
+      {
+        title: "Кликер и Кейсы",
+        icon: "🪙",
+        desc: "Копите монеты, покупайте улучшения, открывайте кейсы разных редкостей, собирайте инвентарь и добавляйте свои картинки.",
+        url: "clicker_cases_game.html"
+      }
+    ];
+
+    let selectedGame = null;
+    const listEl = document.getElementById("games-buttons");
+    const screenList = document.getElementById("screen-list");
+    const screenCard = document.getElementById("screen-card");
+    const playerEl = document.getElementById("player");
+    const frameEl = document.getElementById("game-frame");
+
+    GAMES.forEach((game) => {
+      const btn = document.createElement("button");
+      btn.className = "game-item";
+      btn.innerHTML = `<span>${game.icon}</span><span>${game.title}</span>`;
+      btn.onclick = () => openCard(game);
+      listEl.appendChild(btn);
+    });
+
+    function showList() {
+      screenCard.style.display = "none";
+      screenList.style.display = "block";
+    }
+
+    function openCard(game) {
+      selectedGame = game;
+      document.getElementById("card-emoji").textContent = game.icon;
+      document.getElementById("card-title").textContent = game.title;
+      document.getElementById("card-desc").textContent = game.desc;
+      screenList.style.display = "none";
+      screenCard.style.display = "flex";
+    }
+
+    document.getElementById("play-btn").onclick = () => {
+      if (!selectedGame) return;
+      document.getElementById("player-title").textContent = selectedGame.title;
+      frameEl.src = encodeURI(selectedGame.url);
+      playerEl.style.display = "flex";
+    };
+
+    function closeGame() {
+      frameEl.src = "";
+      playerEl.style.display = "none";
+    }
+  </script>
+</body>
+</html>

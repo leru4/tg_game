@@ -1,0 +1,2431 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ЗАКУЛИСЬЕ: 3 ДНЯ — 3D Хоррор</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #060504;
+            font-family: 'Inter', sans-serif;
+            color: #f3efe6;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* 3D Canvas sits cleanly at z-index 1 */
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+
+        /* Atmospheric screen overlays */
+        .vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 2;
+            background: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.86) 100%);
+        }
+
+        #danger-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 3;
+            background: radial-gradient(circle at center, transparent 34%, rgba(175, 18, 18, 0.65) 100%);
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+
+        /* Center reticle */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.72);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+            transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+        }
+
+        #crosshair.active {
+            transform: translate(-50%, -50%) scale(2.2);
+            background: #facc15;
+            box-shadow: 0 0 12px rgba(250, 204, 21, 0.9);
+        }
+
+        /* Virtual joystick on left bottom */
+        #joystick-zone {
+            position: fixed;
+            bottom: 22px;
+            left: 22px;
+            width: 128px;
+            height: 128px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.06);
+            border: 2px solid rgba(255, 255, 255, 0.22);
+            z-index: 25;
+            display: none;
+            touch-action: none;
+            backdrop-filter: blur(3px);
+        }
+
+        #joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 50px;
+            height: 50px;
+            margin-left: -25px;
+            margin-top: -25px;
+            border-radius: 50%;
+            background: rgba(245, 158, 11, 0.52);
+            border: 2px solid #fde047;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+            pointer-events: none;
+        }
+
+        /* Touch action cluster on right bottom */
+        #mobile-actions {
+            position: fixed;
+            bottom: 22px;
+            right: 18px;
+            z-index: 25;
+            display: none;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 10px;
+            touch-action: none;
+        }
+
+        .touch-btn {
+            min-width: 56px;
+            height: 56px;
+            padding: 0 12px;
+            border-radius: 9999px;
+            background: rgba(18, 17, 15, 0.82);
+            border: 1.5px solid rgba(255, 255, 255, 0.24);
+            color: #f5f3eb;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            backdrop-filter: blur(4px);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+            cursor: pointer;
+            touch-action: manipulation;
+            transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .touch-btn:active {
+            transform: scale(0.92);
+        }
+
+        .touch-btn.toggled {
+            background: rgba(217, 119, 6, 0.55);
+            border-color: #fde047;
+            color: #fef08a;
+        }
+
+        #touch-interact-btn {
+            height: 64px;
+            padding: 0 18px;
+            background: rgba(234, 179, 8, 0.9);
+            border: 2px solid #fef08a;
+            color: #111827;
+            font-size: 11px;
+            display: none;
+            animation: pulseInteract 1.5s infinite;
+        }
+
+        @keyframes pulseInteract {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 12px rgba(250, 204, 21, 0.45); }
+            50% { transform: scale(1.05); box-shadow: 0 0 22px rgba(250, 204, 21, 0.85); }
+        }
+
+        @keyframes jumpscareShake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            20% { transform: translate(-11px, 8px) rotate(-2deg); }
+            40% { transform: translate(11px, -9px) rotate(2deg); }
+            60% { transform: translate(-9px, -6px) rotate(-1.5deg); }
+            80% { transform: translate(9px, 9px) rotate(1.5deg); }
+        }
+
+        .screen-shake {
+            animation: jumpscareShake 0.12s infinite;
+        }
+
+        /* High-priority UI layers */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            pointer-events: auto;
+            touch-action: auto;
+        }
+
+        .modal-backdrop button {
+            pointer-events: auto;
+            touch-action: manipulation;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D Viewport Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Visual Vignettes -->
+    <div class="vignette"></div>
+    <div id="danger-vignette"></div>
+
+    <!-- Reticle & Interaction Prompt -->
+    <div id="crosshair" class="hidden"></div>
+    <div id="interact-prompt" class="hidden fixed top-[56%] left-1/2 -translate-x-1/2 z-20 pointer-events-none text-center px-3">
+        <div class="bg-black/85 border border-amber-400/60 text-amber-200 px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold shadow-xl backdrop-blur-sm whitespace-nowrap">
+            <span class="inline-block bg-amber-400 text-stone-950 font-extrabold px-1.5 py-0.5 rounded text-[11px] mr-1.5">E</span>
+            <span id="interact-text">Взаимодействие</span>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast-box" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 max-w-md w-full text-center">
+        <div id="toast-text" class="inline-block bg-stone-950/95 border border-amber-500/40 text-amber-100 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl backdrop-blur-md">
+            Уведомление
+        </div>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 sm:p-5 flex flex-col justify-between">
+        <!-- Top Row -->
+        <div class="flex items-start justify-between gap-2">
+            <!-- Day, Level, Timer & Door Requirements -->
+            <div class="flex flex-col gap-2 max-w-[245px] sm:max-w-xs">
+                <div class="bg-stone-950/85 border border-stone-800 rounded-2xl px-3 py-2 backdrop-blur-md flex items-center justify-between gap-3 shadow-lg">
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-stone-400">День</div>
+                        <div id="hud-day" class="text-base sm:text-lg font-extrabold text-amber-400 mono">1 / 3</div>
+                    </div>
+                    <div class="h-7 w-[1px] bg-stone-800"></div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-stone-400">Локация</div>
+                        <div id="hud-level" class="text-xs sm:text-sm font-bold text-stone-100">УР. 1</div>
+                    </div>
+                    <div class="h-7 w-[1px] bg-stone-800"></div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-stone-400">Время</div>
+                        <div id="hud-timer" class="text-xs sm:text-sm font-bold text-stone-200 mono">00:00</div>
+                    </div>
+                </div>
+
+                <div class="bg-stone-950/80 border border-stone-800/90 rounded-2xl p-2.5 backdrop-blur-md text-[11px] sm:text-xs space-y-1 shadow-lg">
+                    <div class="text-[10px] uppercase tracking-wider text-stone-400 font-bold">Замки на выходе:</div>
+                    <div id="req-boards" class="flex items-center gap-2 text-stone-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-700 shrink-0"></span>
+                        <span>Доски (нужен Лом)</span>
+                    </div>
+                    <div id="req-chain" class="hidden flex items-center gap-2 text-stone-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                        <span>Цепь (нужны Кусачки)</span>
+                    </div>
+                    <div id="req-red" class="flex items-center gap-2 text-stone-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0"></span>
+                        <span>Красный замок</span>
+                    </div>
+                    <div id="req-blue" class="flex items-center gap-2 text-stone-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
+                        <span>Синий замок</span>
+                    </div>
+                    <div id="req-gold" class="flex items-center gap-2 text-stone-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-yellow-400 shrink-0"></span>
+                        <span>Золотой замок</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center Stealth / Threat Badge -->
+            <div class="hidden sm:flex flex-col items-center gap-1.5">
+                <div id="stealth-badge" class="bg-stone-950/85 border border-stone-800 rounded-full px-4 py-1.5 flex items-center gap-2 backdrop-blur-md">
+                    <span id="stealth-dot" class="w-2.5 h-2.5 rounded-full bg-stone-400"></span>
+                    <span id="stealth-text" class="text-xs font-bold tracking-wide text-stone-300">ТИХО</span>
+                </div>
+                <div id="hiding-badge" class="hidden bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 text-xs font-bold px-3 py-1 rounded-full">
+                    ПОД КРОВАТЬЮ (Нажмите C / Спрятаться)
+                </div>
+            </div>
+
+            <!-- Top-Right Action Buttons (Menu, Sound, Touch toggle) -->
+            <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                <button id="hud-sound-btn" type="button" class="bg-stone-900/90 hover:bg-stone-800 active:scale-95 border border-stone-700 text-stone-100 px-2.5 py-2 rounded-xl text-xs font-bold backdrop-blur-md transition">
+                    🔊 Звук: ВКЛ
+                </button>
+                <button id="hud-touch-toggle-btn" type="button" class="bg-stone-900/90 hover:bg-stone-800 active:scale-95 border border-stone-700 text-stone-100 px-2.5 py-2 rounded-xl text-xs font-bold backdrop-blur-md transition">
+                    📱 Кнопки
+                </button>
+                <button id="hud-menu-btn" type="button" class="bg-amber-500/90 hover:bg-amber-400 active:scale-95 border border-amber-300 text-stone-950 px-3 py-2 rounded-xl text-xs font-extrabold backdrop-blur-md transition shadow-lg">
+                    ☰ Меню
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Row: Held Item & Flashlight Battery -->
+        <div class="flex items-end justify-center pb-1">
+            <div class="bg-stone-950/85 border border-stone-800 rounded-2xl px-3.5 py-2 backdrop-blur-md flex items-center gap-3.5 shadow-xl">
+                <div class="flex items-center gap-2.5">
+                    <div id="hud-item-icon" class="w-10 h-10 rounded-xl bg-stone-900 border border-stone-700 flex items-center justify-center text-xl">
+                        ✋
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-stone-400">В руке</div>
+                        <div id="hud-item-name" class="text-xs sm:text-sm font-bold text-stone-100">Пусто</div>
+                    </div>
+                </div>
+
+                <div class="h-8 w-[1px] bg-stone-800"></div>
+
+                <div class="flex flex-col gap-1 min-w-[92px]">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-stone-400 font-semibold">Фонарь [F]</span>
+                        <span id="hud-flash-state" class="text-amber-400 font-bold mono">ВКЛ</span>
+                    </div>
+                    <div class="w-full h-2 bg-stone-800 rounded-full overflow-hidden">
+                        <div id="hud-battery-bar" class="h-full bg-amber-400 transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Touch Joystick & Controls -->
+    <div id="joystick-zone">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <div id="mobile-actions">
+        <button id="touch-interact-btn" type="button" class="touch-btn">
+            <span class="text-base leading-none">✋</span>
+            <span id="touch-interact-label">ВЗЯТЬ</span>
+        </button>
+        <div class="flex items-center gap-2">
+            <button id="touch-hide-btn" type="button" class="touch-btn">
+                <span class="text-sm leading-none">🛏️</span>
+                <span>СПРЯТАТЬСЯ</span>
+            </button>
+            <button id="touch-flash-btn" type="button" class="touch-btn toggled">
+                <span class="text-sm leading-none">🔦</span>
+                <span>ФОНАРЬ</span>
+            </button>
+            <button id="touch-sprint-btn" type="button" class="touch-btn">
+                <span class="text-sm leading-none">⚡</span>
+                <span>БЕГ</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Day Transition / Jumpscare Overlay -->
+    <div id="day-overlay" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+        <div id="jumpscare-icon" class="hidden text-7xl sm:text-8xl mb-4 animate-bounce">👹</div>
+        <h2 id="day-title" class="text-4xl sm:text-6xl font-extrabold text-red-500 tracking-wider uppercase mb-2 mono">ДЕНЬ 1</h2>
+        <p id="day-subtitle" class="text-stone-300 text-sm sm:text-base max-w-md">Оно слышит каждый шаг...</p>
+    </div>
+
+    <!-- Start / Pause Modal Menu -->
+    <div id="menu-modal" class="modal-backdrop bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <div class="bg-stone-950/95 border border-amber-500/35 rounded-3xl max-w-xl w-full p-5 sm:p-7 shadow-2xl space-y-5 my-auto">
+            <div class="text-center space-y-1.5">
+                <div class="inline-block px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold tracking-wider uppercase">
+                    3D Хоррор Выживание • ПК и Телефон
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-stone-50">
+                    ЗАКУЛИСЬЕ: <span class="text-amber-400">3 ДНЯ</span>
+                </h1>
+                <p id="menu-subtitle" class="text-stone-400 text-xs sm:text-sm">
+                    Обыскивайте столы, открывайте замки на выходной двери, следите за морганием фонарика и прячьтесь под кроватями от Сущности.
+                </p>
+            </div>
+
+            <!-- Level Selection -->
+            <div class="space-y-2">
+                <div class="text-[11px] uppercase tracking-wider text-stone-400 font-bold text-center">Выберите уровень</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button id="lvl-btn-1" type="button" data-level="1" class="level-choice py-2.5 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/20 text-amber-200 text-left transition">
+                        <div class="text-xs font-extrabold">1. Жёлтый Лабиринт</div>
+                        <div class="text-[10px] text-amber-100/75 mt-0.5">Обои • Лом и 3 ключа</div>
+                    </button>
+                    <button id="lvl-btn-2" type="button" data-level="2" class="level-choice py-2.5 px-3 rounded-xl border border-stone-700 bg-stone-900/85 text-stone-300 text-left hover:border-teal-400/60 transition">
+                        <div class="text-xs font-extrabold">2. Заброшенный Подвал</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5">Кафель • Цепь и кусачки</div>
+                    </button>
+                    <button id="lvl-btn-3" type="button" data-level="3" class="level-choice py-2.5 px-3 rounded-xl border border-stone-700 bg-stone-900/85 text-stone-300 text-left hover:border-rose-400/60 transition">
+                        <div class="text-xs font-extrabold">3. Отель Бездны</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5">Густой туман • Быстрый враг</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Difficulty & Sound Row -->
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-stretch">
+                <button id="diff-btn-easy" type="button" data-diff="easy" class="diff-choice py-2 px-2.5 rounded-xl border border-stone-700 bg-stone-900 text-stone-300 text-xs font-bold hover:border-amber-400/50 transition">
+                    Легко
+                </button>
+                <button id="diff-btn-normal" type="button" data-diff="normal" class="diff-choice py-2 px-2.5 rounded-xl border-2 border-amber-400 bg-amber-500/20 text-amber-200 text-xs font-extrabold transition">
+                    Нормально
+                </button>
+                <button id="diff-btn-nightmare" type="button" data-diff="nightmare" class="diff-choice py-2 px-2.5 rounded-xl border border-stone-700 bg-stone-900 text-stone-300 text-xs font-bold hover:border-red-400/50 transition">
+                    Кошмар
+                </button>
+                <button id="menu-sound-btn" type="button" class="py-2 px-2.5 rounded-xl border border-stone-700 bg-stone-900 text-emerald-300 text-xs font-extrabold hover:border-emerald-400/60 transition">
+                    🔊 Звук: ВКЛ
+                </button>
+            </div>
+
+            <!-- Controls Summary -->
+            <div class="bg-stone-900/75 border border-stone-800 rounded-2xl p-3 text-[11px] text-stone-300 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div><span class="text-amber-400 font-bold">ПК:</span> WASD — ход, Shift — бег, C — присед/кровать, F — фонарь, E — действие, мышь — обзор.</div>
+                <div><span class="text-amber-400 font-bold">Телефон:</span> левый джойстик — ход, свайп справа — обзор, кнопки справа — действия.</div>
+            </div>
+
+            <!-- Primary Start / Resume Buttons -->
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button id="resume-game-btn" type="button" class="hidden flex-1 bg-stone-800 hover:bg-stone-700 text-stone-100 font-extrabold py-3.5 px-5 rounded-2xl text-sm border border-stone-600 transition">
+                    Продолжить
+                </button>
+                <button id="start-game-btn" type="button" class="flex-1 bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-stone-950 font-extrabold py-3.5 px-6 rounded-2xl text-base shadow-lg shadow-amber-500/20 transition">
+                    Начать игру
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Win / Game Over Modal -->
+    <div id="end-modal" class="hidden modal-backdrop bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-stone-950 border border-stone-700 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+            <div id="end-emoji" class="text-6xl">🚪</div>
+            <h2 id="end-title" class="text-2xl sm:text-3xl font-extrabold text-emerald-400">ПОБЕГ УДАЛСЯ!</h2>
+            <p id="end-desc" class="text-stone-300 text-sm">Вы открыли выходную дверь и выбрались из Закулисья.</p>
+
+            <div class="grid grid-cols-2 gap-3 bg-stone-900/90 border border-stone-800 rounded-2xl p-3.5">
+                <div>
+                    <div class="text-[10px] uppercase text-stone-400">Время</div>
+                    <div id="end-time" class="text-lg font-bold text-stone-100 mono">00:00</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase text-stone-400">День</div>
+                    <div id="end-day" class="text-lg font-bold text-amber-400 mono">1 / 3</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button id="end-next-level-btn" type="button" class="hidden flex-1 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold py-3 px-4 rounded-2xl text-sm transition">
+                    Следующий уровень
+                </button>
+                <button id="end-restart-btn" type="button" class="flex-1 bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold py-3 px-4 rounded-2xl text-sm transition">
+                    Играть снова
+                </button>
+                <button id="end-menu-btn" type="button" class="flex-1 bg-stone-800 hover:bg-stone-700 text-stone-100 font-bold py-3 px-4 rounded-2xl text-sm border border-stone-700 transition">
+                    Меню
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        'use strict';
+
+        /**
+         * ============================================================================
+         * 1. SAFE WEB AUDIO ENGINE (WORKS EVEN WHEN BLOCKED OR MUTED)
+         * ============================================================================
+         */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+                this.ambientOsc = null;
+                this.ambientGain = null;
+                this.stepTimer = 0;
+                this.monsterStepTimer = 0;
+                this.heartbeatTimer = 0;
+            }
+
+            ensureContext() {
+                if (!this.enabled) return null;
+                try {
+                    if (!this.ctx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return null;
+                        this.ctx = new AudioCtx();
+
+                        this.ambientOsc = this.ctx.createOscillator();
+                        const filter = this.ctx.createBiquadFilter();
+                        this.ambientGain = this.ctx.createGain();
+
+                        this.ambientOsc.type = 'sawtooth';
+                        this.ambientOsc.frequency.value = 58;
+                        filter.type = 'lowpass';
+                        filter.frequency.value = 180;
+                        this.ambientGain.gain.value = 0.025;
+
+                        this.ambientOsc.connect(filter);
+                        filter.connect(this.ambientGain);
+                        this.ambientGain.connect(this.ctx.destination);
+                        this.ambientOsc.start();
+                    }
+                    if (this.ctx.state === 'suspended') {
+                        this.ctx.resume().catch(() => {});
+                    }
+                    return this.ctx;
+                } catch (_) {
+                    return null;
+                }
+            }
+
+            setEnabled(val) {
+                this.enabled = Boolean(val);
+                if (this.ambientGain && this.ctx) {
+                    try {
+                        this.ambientGain.gain.setValueAtTime(this.enabled ? 0.025 : 0.0, this.ctx.currentTime);
+                    } catch (_) {}
+                }
+                if (this.enabled) {
+                    this.ensureContext();
+                }
+            }
+
+            setHumFrequency(freq) {
+                if (!this.enabled || !this.ambientOsc || !this.ctx) return;
+                try {
+                    this.ambientOsc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                } catch (_) {}
+            }
+
+            tone(freq, type, duration, vol = 0.12, slideTo = null) {
+                const ctx = this.ensureContext();
+                if (!ctx) return;
+                try {
+                    const now = ctx.currentTime;
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, now);
+                    if (slideTo) {
+                        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+                    }
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + duration);
+                } catch (_) {}
+            }
+
+            playClick() {
+                this.tone(860, 'sine', 0.05, 0.08, 420);
+            }
+
+            playStep(sprint = false) {
+                this.tone(sprint ? 115 : 82, 'triangle', 0.11, sprint ? 0.14 : 0.06, 30);
+            }
+
+            playMonsterStep(dist) {
+                if (dist > 18) return;
+                const vol = Math.max(0.01, (1 - dist / 18) * 0.2);
+                this.tone(56, 'sawtooth', 0.13, vol, 24);
+            }
+
+            playFlashlightFlicker() {
+                this.tone(1520, 'square', 0.024, 0.04, 480);
+            }
+
+            playPickup() {
+                this.tone(740, 'sine', 0.11, 0.12, 1160);
+                setTimeout(() => this.tone(1080, 'triangle', 0.16, 0.1, 1480), 65);
+            }
+
+            playUnlock() {
+                this.tone(240, 'square', 0.13, 0.14, 130);
+                setTimeout(() => this.tone(620, 'sine', 0.22, 0.13, 920), 85);
+            }
+
+            playBreak() {
+                this.tone(145, 'sawtooth', 0.25, 0.2, 38);
+                setTimeout(() => this.tone(105, 'square', 0.18, 0.16, 32), 75);
+            }
+
+            playHeartbeat(intensity) {
+                const vol = Math.min(0.28, 0.07 + intensity * 0.2);
+                this.tone(60, 'sine', 0.14, vol, 32);
+                setTimeout(() => this.tone(52, 'sine', 0.16, vol * 0.85, 28), 155);
+            }
+
+            playJumpscare() {
+                [110, 155, 220, 315, 470, 640].forEach(f => {
+                    this.tone(f, 'sawtooth', 0.95, 0.12, f * 0.45);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        /**
+         * ============================================================================
+         * 2. PROCEDURAL TEXTURES FOR 3 DISTINCT LEVELS
+         * ============================================================================
+         */
+        function makeLevelTextures(theme) {
+            // Wall texture
+            const wCanvas = document.createElement('canvas');
+            wCanvas.width = 512;
+            wCanvas.height = 512;
+            const wCtx = wCanvas.getContext('2d');
+
+            if (theme === 'backrooms') {
+                // Worn yellow Backrooms wallpaper
+                wCtx.fillStyle = '#bba85a';
+                wCtx.fillRect(0, 0, 512, 512);
+                wCtx.fillStyle = 'rgba(136, 118, 46, 0.35)';
+                for (let x = 0; x < 512; x += 32) {
+                    wCtx.fillRect(x, 0, 12, 512);
+                    for (let y = 16; y < 512; y += 64) {
+                        wCtx.beginPath();
+                        wCtx.arc(x + 6, y, 5, 0, Math.PI * 2);
+                        wCtx.fill();
+                    }
+                }
+            } else if (theme === 'basement') {
+                // Teal-grey tiles
+                wCtx.fillStyle = '#4c6568';
+                wCtx.fillRect(0, 0, 512, 512);
+                wCtx.strokeStyle = '#273436';
+                wCtx.lineWidth = 3;
+                for (let x = 0; x < 512; x += 64) {
+                    for (let y = 0; y < 512; y += 64) {
+                        wCtx.strokeRect(x + 1, y + 1, 62, 62);
+                    }
+                }
+            } else {
+                // Deep burgundy / navy hotel walls
+                wCtx.fillStyle = '#3b1c28';
+                wCtx.fillRect(0, 0, 512, 512);
+                wCtx.fillStyle = '#221018';
+                for (let x = 0; x < 512; x += 64) {
+                    wCtx.fillRect(x, 0, 8, 512);
+                }
+                wCtx.fillStyle = 'rgba(190, 150, 75, 0.25)';
+                wCtx.fillRect(0, 240, 512, 10);
+            }
+
+            for (let i = 0; i < 380; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = 2 + Math.random() * 20;
+                wCtx.fillStyle = Math.random() > 0.5 ? 'rgba(18, 18, 16, 0.09)' : 'rgba(255, 255, 255, 0.05)';
+                wCtx.beginPath();
+                wCtx.arc(x, y, r, 0, Math.PI * 2);
+                wCtx.fill();
+            }
+            wCtx.fillStyle = '#221c17';
+            wCtx.fillRect(0, 476, 512, 36);
+
+            const wallTex = new THREE.CanvasTexture(wCanvas);
+            wallTex.wrapS = THREE.RepeatWrapping;
+            wallTex.wrapT = THREE.RepeatWrapping;
+
+            // Floor texture
+            const fCanvas = document.createElement('canvas');
+            fCanvas.width = 256;
+            fCanvas.height = 256;
+            const fCtx = fCanvas.getContext('2d');
+            fCtx.fillStyle = theme === 'backrooms' ? '#706336' : (theme === 'basement' ? '#3b4345' : '#1b2336');
+            fCtx.fillRect(0, 0, 256, 256);
+
+            if (theme !== 'backrooms') {
+                fCtx.strokeStyle = 'rgba(0,0,0,0.35)';
+                fCtx.lineWidth = 3;
+                for (let x = 0; x < 256; x += 64) {
+                    for (let y = 0; y < 256; y += 64) {
+                        fCtx.strokeRect(x, y, 64, 64);
+                    }
+                }
+            }
+            for (let i = 0; i < 4200; i++) {
+                fCtx.fillStyle = Math.random() > 0.5 ? 'rgba(12,12,12,0.32)' : 'rgba(210,210,210,0.12)';
+                fCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            const floorTex = new THREE.CanvasTexture(fCanvas);
+            floorTex.wrapS = THREE.RepeatWrapping;
+            floorTex.wrapT = THREE.RepeatWrapping;
+            floorTex.repeat.set(16, 16);
+
+            // Ceiling texture
+            const cCanvas = document.createElement('canvas');
+            cCanvas.width = 256;
+            cCanvas.height = 256;
+            const cCtx = cCanvas.getContext('2d');
+            cCtx.fillStyle = theme === 'backrooms' ? '#8c8672' : (theme === 'basement' ? '#474f52' : '#29212a');
+            cCtx.fillRect(0, 0, 256, 256);
+            cCtx.strokeStyle = '#24231f';
+            cCtx.lineWidth = 4;
+            cCtx.strokeRect(2, 2, 124, 124);
+            cCtx.strokeRect(130, 2, 124, 124);
+            cCtx.strokeRect(2, 130, 124, 124);
+            cCtx.strokeRect(130, 130, 124, 124);
+
+            const ceilTex = new THREE.CanvasTexture(cCanvas);
+            ceilTex.wrapS = THREE.RepeatWrapping;
+            ceilTex.wrapT = THREE.RepeatWrapping;
+            ceilTex.repeat.set(14, 14);
+
+            return { wallTex, floorTex, ceilTex };
+        }
+
+        function makeWoodTexture(hexColor = '#4a321f') {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = hexColor;
+            ctx.fillRect(0, 0, 256, 256);
+            for (let y = 0; y < 256; y += 6) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(18, 10, 4, 0.22)' : 'rgba(120, 84, 52, 0.14)';
+                ctx.fillRect(0, y, 256, 3);
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        /**
+         * ============================================================================
+         * 3. LEVELS, DIFFICULTIES & GAME STATE
+         * ============================================================================
+         */
+        const CELL_SIZE = 4.5;
+        const WALL_HEIGHT = 3.8;
+
+        // 0 = walkable floor, 1 = solid wall, 2 = exit door wall
+        const LEVELS = {
+            1: {
+                id: 1,
+                title: 'Уровень 1: Жёлтый Лабиринт',
+                badge: 'УР. 1',
+                theme: 'backrooms',
+                fogColor: 0x141109,
+                fogDensity: 0.068,
+                lampHex: 0xf0e7b4,
+                humFreq: 60,
+                speedMult: 1.0,
+                hasChain: false,
+                spawn: { gx: 6, gz: 11 },
+                monsterSpawn: { gx: 6, gz: 2 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1],
+                    [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                    [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+                    [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1],
+                    [1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1],
+                    [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+                    [1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1],
+                    [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1],
+                    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1],
+                    [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+                ],
+                beds: [
+                    { gx: 1, gz: 1, rotY: 0 },
+                    { gx: 11, gz: 1, rotY: 0 },
+                    { gx: 1, gz: 11, rotY: Math.PI },
+                    { gx: 11, gz: 11, rotY: Math.PI },
+                    { gx: 7, gz: 5, rotY: Math.PI / 2 }
+                ],
+                tables: [
+                    { gx: 3, gz: 1, item: { id: 'crowbar', name: 'Лом', icon: '🔧', color: '#ef4444' } },
+                    { gx: 11, gz: 5, item: { id: 'red_key', name: 'Красный ключ', icon: '🗝️', color: '#ef4444' } },
+                    { gx: 1, gz: 7, item: { id: 'blue_key', name: 'Синий ключ', icon: '🔑', color: '#3b82f6' } },
+                    { gx: 9, gz: 11, item: { id: 'gold_key', name: 'Золотой ключ', icon: '👑', color: '#facc15' } },
+                    { gx: 5, gz: 5, item: { id: 'battery', name: 'Батарейка', icon: '🔋', color: '#22c55e' } }
+                ]
+            },
+            2: {
+                id: 2,
+                title: 'Уровень 2: Заброшенный Подвал',
+                badge: 'УР. 2',
+                theme: 'basement',
+                fogColor: 0x091314,
+                fogDensity: 0.076,
+                lampHex: 0xa7f3d0,
+                humFreq: 52,
+                speedMult: 1.12,
+                hasChain: true,
+                spawn: { gx: 1, gz: 11 },
+                monsterSpawn: { gx: 11, gz: 2 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1],
+                    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1],
+                    [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1],
+                    [1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1],
+                    [1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1],
+                    [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1],
+                    [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+                    [1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1],
+                    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+                ],
+                beds: [
+                    { gx: 1, gz: 1, rotY: 0 },
+                    { gx: 11, gz: 1, rotY: 0 },
+                    { gx: 5, gz: 5, rotY: Math.PI / 2 },
+                    { gx: 11, gz: 11, rotY: Math.PI },
+                    { gx: 3, gz: 8, rotY: 0 }
+                ],
+                tables: [
+                    { gx: 7, gz: 5, item: { id: 'crowbar', name: 'Лом', icon: '🔧', color: '#ef4444' } },
+                    { gx: 11, gz: 6, item: { id: 'cutters', name: 'Кусачки', icon: '✂️', color: '#10b981' } },
+                    { gx: 1, gz: 6, item: { id: 'red_key', name: 'Красный ключ', icon: '🗝️', color: '#ef4444' } },
+                    { gx: 9, gz: 8, item: { id: 'blue_key', name: 'Синий ключ', icon: '🔑', color: '#3b82f6' } },
+                    { gx: 4, gz: 1, item: { id: 'gold_key', name: 'Золотой ключ', icon: '👑', color: '#facc15' } },
+                    { gx: 6, gz: 10, item: { id: 'battery', name: 'Батарейка', icon: '🔋', color: '#22c55e' } }
+                ]
+            },
+            3: {
+                id: 3,
+                title: 'Уровень 3: Отель Бездны',
+                badge: 'УР. 3',
+                theme: 'hotel',
+                fogColor: 0x11070c,
+                fogDensity: 0.088,
+                lampHex: 0xfca5a5,
+                humFreq: 46,
+                speedMult: 1.24,
+                hasChain: true,
+                spawn: { gx: 11, gz: 11 },
+                monsterSpawn: { gx: 2, gz: 2 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1],
+                    [1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+                    [1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 0, 0, 1],
+                    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                    [1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1],
+                    [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1],
+                    [1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+                    [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
+                    [1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1],
+                    [1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+                ],
+                beds: [
+                    { gx: 1, gz: 1, rotY: 0 },
+                    { gx: 11, gz: 1, rotY: 0 },
+                    { gx: 1, gz: 11, rotY: Math.PI },
+                    { gx: 6, gz: 8, rotY: 0 },
+                    { gx: 1, gz: 5, rotY: Math.PI / 2 }
+                ],
+                tables: [
+                    { gx: 11, gz: 5, item: { id: 'crowbar', name: 'Лом', icon: '🔧', color: '#ef4444' } },
+                    { gx: 1, gz: 7, item: { id: 'cutters', name: 'Кусачки', icon: '✂️', color: '#10b981' } },
+                    { gx: 4, gz: 1, item: { id: 'red_key', name: 'Красный ключ', icon: '🗝️', color: '#ef4444' } },
+                    { gx: 8, gz: 1, item: { id: 'blue_key', name: 'Синий ключ', icon: '🔑', color: '#3b82f6' } },
+                    { gx: 6, gz: 11, item: { id: 'gold_key', name: 'Золотой ключ', icon: '👑', color: '#facc15' } },
+                    { gx: 3, gz: 9, item: { id: 'battery', name: 'Батарейка', icon: '🔋', color: '#22c55e' } }
+                ]
+            }
+        };
+
+        const DIFFICULTIES = {
+            easy: { patrolSpeed: 2.35, chaseSpeed: 3.35, sightRange: 13, hearRange: 8 },
+            normal: { patrolSpeed: 2.85, chaseSpeed: 4.05, sightRange: 17, hearRange: 12 },
+            nightmare: { patrolSpeed: 3.35, chaseSpeed: 4.75, sightRange: 22, hearRange: 17 }
+        };
+
+        let activeGrid = LEVELS[1].grid;
+
+        const gameState = {
+            phase: 'menu', // 'menu', 'playing', 'paused', 'transition', 'ended'
+            levelId: 1,
+            difficulty: 'normal',
+            day: 1,
+            maxDays: 3,
+            elapsed: 0,
+            heldItem: null,
+            locks: {
+                boards: true,
+                chain: false,
+                red: true,
+                blue: true,
+                gold: true
+            },
+            flashlightOn: true,
+            battery: 100,
+            flickerTimer: 0,
+            flickerCooldown: 3.8,
+            crouching: false,
+            sprinting: false,
+            hiding: false,
+            savedPos: new THREE.Vector3(),
+            forceTouch: false,
+            hasStartedOnce: false
+        };
+
+        /**
+         * ============================================================================
+         * 4. THREE.JS SCENE, CAMERA & LIGHTING
+         * ============================================================================
+         */
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(LEVELS[1].fogColor);
+        scene.fog = new THREE.FogExp2(LEVELS[1].fogColor, LEVELS[1].fogDensity);
+
+        const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 45);
+        camera.rotation.order = 'YXZ';
+
+        const ambientLight = new THREE.AmbientLight(0x524b33, 0.42);
+        const flashlight = new THREE.SpotLight(0xfff5d6, 2.6, 22, Math.PI / 5.2, 0.45, 1.2);
+        const flashlightTarget = new THREE.Object3D();
+        flashlight.target = flashlightTarget;
+
+        const playerGlow = new THREE.PointLight(0xe5d38c, 0.35, 4.5);
+
+        const woodTex = makeWoodTexture('#4b321e');
+        const darkWoodTex = makeWoodTexture('#2b1c10');
+        const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.75 });
+        const darkWoodMat = new THREE.MeshStandardMaterial({ map: darkWoodTex, roughness: 0.82 });
+
+        const wallBoxes = [];
+        const interactables = [];
+        const ceilingLights = [];
+        let lockMeshes = {};
+
+        function gridToWorld(gx, gz) {
+            const offsetX = (activeGrid[0].length * CELL_SIZE) / 2;
+            const offsetZ = (activeGrid.length * CELL_SIZE) / 2;
+            return new THREE.Vector3(
+                gx * CELL_SIZE - offsetX + CELL_SIZE / 2,
+                0,
+                gz * CELL_SIZE - offsetZ + CELL_SIZE / 2
+            );
+        }
+
+        function worldToGrid(pos) {
+            const offsetX = (activeGrid[0].length * CELL_SIZE) / 2;
+            const offsetZ = (activeGrid.length * CELL_SIZE) / 2;
+            const gx = Math.max(1, Math.min(activeGrid[0].length - 2, Math.floor((pos.x + offsetX) / CELL_SIZE)));
+            const gz = Math.max(1, Math.min(activeGrid.length - 2, Math.floor((pos.z + offsetZ) / CELL_SIZE)));
+            return { gx, gz };
+        }
+
+        function clearSceneWorld() {
+            while (scene.children.length > 0) {
+                scene.remove(scene.children[0]);
+            }
+            wallBoxes.length = 0;
+            interactables.length = 0;
+            ceilingLights.length = 0;
+            lockMeshes = {};
+            scene.add(ambientLight, flashlight, flashlightTarget, playerGlow);
+        }
+
+        function registerInteractable(obj, id, label, action) {
+            interactables.push({ id, obj, label, action });
+        }
+
+        function unregisterInteractable(id) {
+            const idx = interactables.findIndex(item => item.id === id);
+            if (idx !== -1) interactables.splice(idx, 1);
+        }
+
+        function buildLevel(levelId) {
+            clearSceneWorld();
+            const lvl = LEVELS[levelId] || LEVELS[1];
+            activeGrid = lvl.grid;
+
+            scene.background = new THREE.Color(lvl.fogColor);
+            scene.fog = new THREE.FogExp2(lvl.fogColor, lvl.fogDensity);
+            sound.setHumFrequency(lvl.humFreq);
+
+            const { wallTex, floorTex, ceilTex } = makeLevelTextures(lvl.theme);
+            const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85 });
+            const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.95 });
+            const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.9 });
+
+            const w = activeGrid[0].length * CELL_SIZE;
+            const d = activeGrid.length * CELL_SIZE;
+
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilMat);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.y = WALL_HEIGHT;
+            scene.add(ceiling);
+
+            const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+
+            for (let z = 0; z < activeGrid.length; z++) {
+                for (let x = 0; x < activeGrid[z].length; x++) {
+                    const cell = activeGrid[z][x];
+                    const pos = gridToWorld(x, z);
+
+                    if (cell === 1) {
+                        const wallMesh = new THREE.Mesh(wallGeo, wallMat);
+                        wallMesh.position.set(pos.x, WALL_HEIGHT / 2, pos.z);
+                        scene.add(wallMesh);
+                        wallBoxes.push(new THREE.Box3().setFromObject(wallMesh));
+                    } else if (cell === 2) {
+                        buildExitDoor(pos, lvl.hasChain);
+                    } else if (cell === 0 && (x + z) % 3 === 0) {
+                        const panel = new THREE.Mesh(
+                            new THREE.BoxGeometry(1.4, 0.08, 0.7),
+                            new THREE.MeshBasicMaterial({ color: lvl.lampHex })
+                        );
+                        panel.position.set(pos.x, WALL_HEIGHT - 0.04, pos.z);
+                        scene.add(panel);
+
+                        if ((x * 5 + z) % 4 === 0) {
+                            const light = new THREE.PointLight(lvl.lampHex, 0.85, 11);
+                            light.position.set(pos.x, WALL_HEIGHT - 0.4, pos.z);
+                            scene.add(light);
+                            ceilingLights.push({
+                                light,
+                                panel,
+                                hex: lvl.lampHex,
+                                base: 0.85,
+                                flicker: (x + z) % 2 === 0
+                            });
+                        }
+                    }
+                }
+            }
+
+            buildBeds(lvl.beds);
+            buildTablesAndItems(lvl.tables);
+        }
+
+        function buildExitDoor(pos, hasChain) {
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, 0.5), darkWoodMat);
+            frame.position.set(pos.x, WALL_HEIGHT / 2, pos.z - CELL_SIZE / 2 + 0.25);
+            scene.add(frame);
+            wallBoxes.push(new THREE.Box3().setFromObject(frame));
+
+            const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.1, 0.22), woodMat);
+            door.position.set(pos.x, 1.55, pos.z - CELL_SIZE / 2 + 0.55);
+            scene.add(door);
+
+            const boardsGroup = new THREE.Group();
+            for (let i = 0; i < 3; i++) {
+                const plank = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.45, 0.22, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0x7c5832, roughness: 0.9 })
+                );
+                plank.position.set(pos.x, 0.9 + i * 0.65, pos.z - CELL_SIZE / 2 + 0.72);
+                plank.rotation.z = (i - 1) * 0.07;
+                boardsGroup.add(plank);
+            }
+            scene.add(boardsGroup);
+            lockMeshes.boards = boardsGroup;
+            registerInteractable(boardsGroup, 'door_boards', 'Отодрать доски (Лом)', () => tryUnlock('boards'));
+
+            if (hasChain) {
+                const chainMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.25, 0.14, 0.12),
+                    new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.8, roughness: 0.25 })
+                );
+                chainMesh.position.set(pos.x, 1.92, pos.z - CELL_SIZE / 2 + 0.76);
+                scene.add(chainMesh);
+                lockMeshes.chain = chainMesh;
+                registerInteractable(chainMesh, 'door_chain', 'Перекусить цепь (Кусачки)', () => tryUnlock('chain'));
+            }
+
+            const locks = [
+                { key: 'red', color: 0xef4444, dx: -0.65, y: 1.55, label: 'Красный замок' },
+                { key: 'blue', color: 0x3b82f6, dx: 0, y: 1.35, label: 'Синий замок' },
+                { key: 'gold', color: 0xfacc15, dx: 0.65, y: 1.55, label: 'Золотой замок' }
+            ];
+
+            locks.forEach(cfg => {
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.28, 0.36, 0.16),
+                    new THREE.MeshStandardMaterial({ color: cfg.color, metalness: 0.6, roughness: 0.3 })
+                );
+                mesh.position.set(pos.x + cfg.dx, cfg.y, pos.z - CELL_SIZE / 2 + 0.72);
+                scene.add(mesh);
+                lockMeshes[cfg.key] = mesh;
+                registerInteractable(mesh, `lock_${cfg.key}`, `Открыть: ${cfg.label}`, () => tryUnlock(cfg.key));
+            });
+
+            const collider = new THREE.Box3(
+                new THREE.Vector3(pos.x - CELL_SIZE / 2, 0, pos.z - CELL_SIZE / 2),
+                new THREE.Vector3(pos.x + CELL_SIZE / 2, WALL_HEIGHT, pos.z - CELL_SIZE / 2 + 0.85)
+            );
+            wallBoxes.push(collider);
+        }
+
+        function buildBeds(beds) {
+            beds.forEach((b, idx) => {
+                const pos = gridToWorld(b.gx, b.gz);
+                const group = new THREE.Group();
+                group.position.copy(pos);
+                group.rotation.y = b.rotY;
+
+                const frame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 2.5), darkWoodMat);
+                frame.position.y = 0.68;
+
+                const mattress = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.5, 0.22, 2.4),
+                    new THREE.MeshStandardMaterial({ color: 0x9e957e, roughness: 0.9 })
+                );
+                mattress.position.y = 0.85;
+
+                const pillow = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.9, 0.14, 0.45),
+                    new THREE.MeshStandardMaterial({ color: 0xc9c2b2 })
+                );
+                pillow.position.set(0, 0.98, -0.85);
+
+                const legGeo = new THREE.BoxGeometry(0.12, 0.68, 0.12);
+                [[-0.7, -1.15], [0.7, -1.15], [-0.7, 1.15], [0.7, 1.15]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(legGeo, darkWoodMat);
+                    leg.position.set(lx, 0.34, lz);
+                    group.add(leg);
+                });
+
+                group.add(frame, mattress, pillow);
+                scene.add(group);
+                registerInteractable(group, `bed_${idx}`, 'Спрятаться под кроватью', () => toggleHide(pos));
+            });
+        }
+
+        function createItemMesh(itemId) {
+            const g = new THREE.Group();
+            if (itemId === 'crowbar') {
+                const mat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.65, roughness: 0.35 });
+                const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.68, 8), mat);
+                bar.rotation.z = Math.PI / 2;
+                const hook = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.06), mat);
+                hook.position.set(0.32, 0, 0.05);
+                hook.rotation.y = 0.5;
+                g.add(bar, hook);
+            } else if (itemId === 'cutters') {
+                const hMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
+                const bMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.8, roughness: 0.2 });
+                const h1 = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8), hMat);
+                h1.rotation.z = Math.PI / 2;
+                h1.position.set(-0.12, 0, 0.05);
+                h1.rotation.y = 0.14;
+                const h2 = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8), hMat);
+                h2.rotation.z = Math.PI / 2;
+                h2.position.set(-0.12, 0, -0.05);
+                h2.rotation.y = -0.14;
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.11), bMat);
+                head.position.set(0.14, 0, 0);
+                g.add(h1, h2, head);
+            } else if (itemId === 'battery') {
+                const cell = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.06, 0.06, 0.22, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.35 })
+                );
+                cell.rotation.z = Math.PI / 2;
+                g.add(cell);
+            } else {
+                const colorMap = { red_key: 0xef4444, blue_key: 0x3b82f6, gold_key: 0xfacc15 };
+                const hex = colorMap[itemId] || 0xfacc15;
+                const mat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.3, metalness: 0.7, roughness: 0.25 });
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 8, 16), mat);
+                ring.rotation.x = Math.PI / 2;
+                ring.position.z = -0.14;
+                const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8), mat);
+                shaft.rotation.x = Math.PI / 2;
+                shaft.position.z = 0.05;
+                const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.06), mat);
+                tooth.position.set(0.04, 0, 0.14);
+                g.add(ring, shaft, tooth);
+            }
+            return g;
+        }
+
+        function spawnItemMesh(itemData, pos) {
+            const mesh = createItemMesh(itemData.id);
+            mesh.position.copy(pos);
+            scene.add(mesh);
+            registerInteractable(mesh, `item_${itemData.id}`, `Взять: ${itemData.name}`, () => takeItem(itemData, mesh));
+        }
+
+        function buildTablesAndItems(spots) {
+            spots.forEach(spot => {
+                const pos = gridToWorld(spot.gx, spot.gz);
+                const table = new THREE.Group();
+                table.position.copy(pos);
+
+                const top = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 1.0), woodMat);
+                top.position.y = 0.85;
+                table.add(top);
+
+                const legGeo = new THREE.BoxGeometry(0.1, 0.85, 0.1);
+                [[-0.65, -0.4], [0.65, -0.4], [-0.65, 0.4], [0.65, 0.4]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(legGeo, darkWoodMat);
+                    leg.position.set(lx, 0.425, lz);
+                    table.add(leg);
+                });
+
+                scene.add(table);
+                wallBoxes.push(new THREE.Box3().setFromObject(table));
+
+                if (spot.item) {
+                    spawnItemMesh(spot.item, new THREE.Vector3(pos.x, 0.96, pos.z));
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 5. A* PATHFINDING & ENTITY AI
+         * ============================================================================
+         */
+        function computeAStarPath(start, goal) {
+            const rows = activeGrid.length;
+            const cols = activeGrid[0].length;
+            if (activeGrid[goal.gz]?.[goal.gx] !== 0) return [];
+
+            const key = (x, z) => `${x},${z}`;
+            const open = [{ gx: start.gx, gz: start.gz, g: 0, f: 0 }];
+            const cameFrom = new Map();
+            const gScore = new Map();
+            gScore.set(key(start.gx, start.gz), 0);
+
+            const dirs = [
+                { dx: 1, dz: 0 }, { dx: -1, dz: 0 },
+                { dx: 0, dz: 1 }, { dx: 0, dz: -1 }
+            ];
+
+            let steps = 0;
+            while (open.length > 0 && steps++ < 500) {
+                open.sort((a, b) => a.f - b.f);
+                const cur = open.shift();
+
+                if (cur.gx === goal.gx && cur.gz === goal.gz) {
+                    const path = [];
+                    let k = key(cur.gx, cur.gz);
+                    while (cameFrom.has(k)) {
+                        const p = cameFrom.get(k);
+                        path.unshift(gridToWorld(p.tx, p.tz));
+                        k = key(p.fx, p.fz);
+                    }
+                    return path;
+                }
+
+                for (let d of dirs) {
+                    const nx = cur.gx + d.dx;
+                    const nz = cur.gz + d.dz;
+                    if (nx < 1 || nx >= cols - 1 || nz < 1 || nz >= rows - 1) continue;
+                    if (activeGrid[nz][nx] !== 0) continue;
+
+                    const tg = (gScore.get(key(cur.gx, cur.gz)) ?? Infinity) + 1;
+                    const nk = key(nx, nz);
+                    if (tg < (gScore.get(nk) ?? Infinity)) {
+                        cameFrom.set(nk, { fx: cur.gx, fz: cur.gz, tx: nx, tz: nz });
+                        gScore.set(nk, tg);
+                        const h = Math.abs(nx - goal.gx) + Math.abs(nz - goal.gz);
+                        open.push({ gx: nx, gz: nz, g: tg, f: tg + h });
+                    }
+                }
+            }
+            return [];
+        }
+
+        class EntityMonster {
+            constructor() {
+                this.group = new THREE.Group();
+                this.buildBody();
+                scene.add(this.group);
+
+                this.walkable = [];
+                for (let z = 1; z < activeGrid.length - 1; z++) {
+                    for (let x = 1; x < activeGrid[z].length - 1; x++) {
+                        if (activeGrid[z][x] === 0) this.walkable.push({ gx: x, gz: z });
+                    }
+                }
+
+                this.mode = 'patrol';
+                this.path = [];
+                this.repathTimer = 0;
+                this.investigateTimer = 0;
+                this.stride = 0;
+                this.reset();
+            }
+
+            buildBody() {
+                const bodyMat = new THREE.MeshStandardMaterial({
+                    color: 0x2b2420,
+                    emissive: 0x1c0808,
+                    emissiveIntensity: 0.45,
+                    roughness: 0.75
+                });
+                const robeMat = new THREE.MeshStandardMaterial({
+                    color: 0x3e332a,
+                    emissive: 0x18110c,
+                    emissiveIntensity: 0.35,
+                    roughness: 0.9
+                });
+                const maskMat = new THREE.MeshStandardMaterial({
+                    color: 0xd1c9ba,
+                    emissive: 0x3c3429,
+                    emissiveIntensity: 0.4,
+                    roughness: 0.6
+                });
+                const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+                const clawMat = new THREE.MeshStandardMaterial({ color: 0x998e7f, metalness: 0.4, roughness: 0.4 });
+
+                this.torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 1.45, 10), robeMat);
+                this.torso.position.y = 1.48;
+                this.torso.rotation.x = 0.24;
+                this.group.add(this.torso);
+
+                const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.16, 0.28), bodyMat);
+                shoulders.position.set(0, 2.08, 0.12);
+                this.group.add(shoulders);
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), maskMat);
+                head.scale.set(0.88, 1.25, 0.95);
+                head.position.set(0, 2.34, 0.24);
+                this.group.add(head);
+
+                const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.08), new THREE.MeshBasicMaterial({ color: 0x090505 }));
+                mouth.position.set(0, 2.22, 0.43);
+                this.group.add(mouth);
+
+                const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), eyeMat);
+                eyeL.position.set(-0.08, 2.38, 0.43);
+                const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), eyeMat);
+                eyeR.position.set(0.08, 2.38, 0.43);
+                this.group.add(eyeL, eyeR);
+
+                this.armL = new THREE.Group();
+                this.armL.position.set(-0.44, 2.04, 0.12);
+                const aL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 1.32, 8), bodyMat);
+                aL.position.y = -0.62;
+                const cL = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 5), clawMat);
+                cL.position.set(0, -1.34, 0.04);
+                cL.rotation.x = Math.PI + 0.3;
+                this.armL.add(aL, cL);
+                this.armL.rotation.x = -0.45;
+
+                this.armR = new THREE.Group();
+                this.armR.position.set(0.44, 2.04, 0.12);
+                const aR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 1.32, 8), bodyMat);
+                aR.position.y = -0.62;
+                const cR = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 5), clawMat);
+                cR.position.set(0, -1.34, 0.04);
+                cR.rotation.x = Math.PI + 0.3;
+                this.armR.add(aR, cR);
+                this.armR.rotation.x = -0.45;
+
+                this.group.add(this.armL, this.armR);
+
+                this.legL = new THREE.Group();
+                this.legL.position.set(-0.16, 0.92, 0);
+                const lL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.048, 0.92, 8), bodyMat);
+                lL.position.y = -0.46;
+                this.legL.add(lL);
+
+                this.legR = new THREE.Group();
+                this.legR.position.set(0.16, 0.92, 0);
+                const lR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.048, 0.92, 8), bodyMat);
+                lR.position.y = -0.46;
+                this.legR.add(lR);
+
+                this.group.add(this.legL, this.legR);
+
+                this.aura = new THREE.PointLight(0xdc2626, 1.1, 6.5);
+                this.aura.position.set(0, 1.85, 0.45);
+                this.group.add(this.aura);
+            }
+
+            pickCell(minDist = 10) {
+                const list = this.walkable.filter(c => gridToWorld(c.gx, c.gz).distanceTo(playerPos) >= minDist);
+                const pool = list.length > 0 ? list : this.walkable;
+                return pool[Math.floor(Math.random() * pool.length)];
+            }
+
+            reset() {
+                const lvl = LEVELS[gameState.levelId] || LEVELS[1];
+                let cell = lvl.monsterSpawn;
+                if (activeGrid[cell.gz]?.[cell.gx] !== 0) {
+                    cell = this.pickCell(12);
+                }
+                const w = gridToWorld(cell.gx, cell.gz);
+                this.group.position.set(w.x, 0, w.z);
+                this.group.visible = true;
+                this.mode = 'patrol';
+                this.path = [];
+                this.repathTimer = 0;
+            }
+
+            routeTo(cell) {
+                const start = worldToGrid(this.group.position);
+                const p = computeAStarPath(start, cell);
+                if (p.length > 0) this.path = p;
+            }
+
+            hearNoise(pos, radius) {
+                if (this.mode === 'chase') return;
+                if (this.group.position.distanceTo(pos) <= radius) {
+                    this.mode = 'investigate';
+                    this.investigateTimer = 5.5;
+                    this.routeTo(worldToGrid(pos));
+                }
+            }
+
+            canSeePlayer(cfg) {
+                if (gameState.hiding) return false;
+                const diff = new THREE.Vector3().subVectors(playerPos, this.group.position);
+                diff.y = 0;
+                const dist = diff.length();
+                if (dist > cfg.sightRange) return false;
+
+                const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
+                if (forward.angleTo(diff.clone().normalize()) > 1.25 && dist > 3.5) return false;
+
+                const steps = Math.ceil(dist / 0.55);
+                const stepVec = diff.clone().divideScalar(steps);
+                const probe = this.group.position.clone();
+                probe.y = 1.2;
+
+                for (let i = 1; i < steps; i++) {
+                    probe.add(stepVec);
+                    for (let b of wallBoxes) {
+                        if (b.containsPoint(probe)) return false;
+                    }
+                }
+                return true;
+            }
+
+            collidesWall(pos) {
+                const offsetX = (activeGrid[0].length * CELL_SIZE) / 2;
+                const offsetZ = (activeGrid.length * CELL_SIZE) / 2;
+                const r = 0.32;
+                const pts = [
+                    [pos.x - r, pos.z - r],
+                    [pos.x + r, pos.z - r],
+                    [pos.x - r, pos.z + r],
+                    [pos.x + r, pos.z + r]
+                ];
+                for (let [x, z] of pts) {
+                    const gx = Math.floor((x + offsetX) / CELL_SIZE);
+                    const gz = Math.floor((z + offsetZ) / CELL_SIZE);
+                    const cell = activeGrid[gz]?.[gx];
+                    if (cell === 1 || cell === 2) return true;
+                }
+                return false;
+            }
+
+            update(dt) {
+                const cfg = DIFFICULTIES[gameState.difficulty] || DIFFICULTIES.normal;
+                const mult = (LEVELS[gameState.levelId] || LEVELS[1]).speedMult;
+                const sees = this.canSeePlayer(cfg);
+
+                this.repathTimer -= dt;
+
+                if (sees) {
+                    this.mode = 'chase';
+                    this.investigateTimer = 4.5;
+                    if (this.repathTimer <= 0) {
+                        this.routeTo(worldToGrid(playerPos));
+                        this.repathTimer = 0.45;
+                    }
+                } else if (this.mode === 'chase' || this.mode === 'investigate') {
+                    this.investigateTimer -= dt;
+                    if (this.investigateTimer <= 0 || (this.mode === 'investigate' && this.path.length === 0)) {
+                        this.mode = 'patrol';
+                        this.path = [];
+                    }
+                }
+
+                if (this.path.length === 0) {
+                    this.routeTo(this.pickCell(this.mode === 'patrol' ? 4 : 0));
+                }
+
+                let target = this.path.length > 0 ? this.path[0] : null;
+                if (sees && this.group.position.distanceTo(playerPos) < 5.5) {
+                    target = new THREE.Vector3(playerPos.x, 0, playerPos.z);
+                }
+
+                if (target) {
+                    const dir = new THREE.Vector3().subVectors(target, this.group.position);
+                    dir.y = 0;
+                    const distNode = dir.length();
+
+                    if (distNode < 0.45 && this.path.length > 0) {
+                        this.path.shift();
+                    } else if (distNode > 0.05) {
+                        dir.normalize();
+                        const speed = (this.mode === 'chase' ? cfg.chaseSpeed : cfg.patrolSpeed) * mult;
+                        const delta = dir.clone().multiplyScalar(speed * dt);
+
+                        const nx = this.group.position.clone().add(new THREE.Vector3(delta.x, 0, 0));
+                        if (!this.collidesWall(nx)) this.group.position.x = nx.x;
+
+                        const nz = this.group.position.clone().add(new THREE.Vector3(0, 0, delta.z));
+                        if (!this.collidesWall(nz)) this.group.position.z = nz.z;
+
+                        const desiredRot = Math.atan2(dir.x, dir.z);
+                        let diffRot = desiredRot - this.group.rotation.y;
+                        while (diffRot > Math.PI) diffRot -= Math.PI * 2;
+                        while (diffRot < -Math.PI) diffRot += Math.PI * 2;
+                        this.group.rotation.y += diffRot * Math.min(1, dt * 10);
+
+                        this.stride += dt * (this.mode === 'chase' ? 14 : 8.5);
+                        this.legL.rotation.x = Math.sin(this.stride) * 0.6;
+                        this.legR.rotation.x = -Math.sin(this.stride) * 0.6;
+                        const baseArm = this.mode === 'chase' ? -1.15 : -0.45;
+                        this.armL.rotation.x = baseArm + Math.cos(this.stride) * 0.4;
+                        this.armR.rotation.x = baseArm - Math.cos(this.stride) * 0.4;
+                        this.torso.rotation.z = Math.sin(this.stride * 0.5) * 0.09;
+
+                        sound.monsterStepTimer -= dt;
+                        if (sound.monsterStepTimer <= 0) {
+                            sound.playMonsterStep(this.group.position.distanceTo(playerPos));
+                            sound.monsterStepTimer = this.mode === 'chase' ? 0.34 : 0.56;
+                        }
+                    }
+                }
+
+                const distPlayer = Math.hypot(this.group.position.x - playerPos.x, this.group.position.z - playerPos.z);
+                if (!gameState.hiding && distPlayer < 1.18) {
+                    handleCaught();
+                }
+
+                return { dist: distPlayer, mode: this.mode };
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. GAMEPLAY INTERACTIONS, HUD & MODAL FLOW
+         * ============================================================================
+         */
+        let monster = null;
+        const playerPos = new THREE.Vector3();
+        let yaw = 0;
+        let pitch = 0;
+        let bobTimer = 0;
+        let activeInteractable = null;
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            const txt = document.getElementById('toast-text');
+            txt.textContent = msg;
+            box.classList.remove('hidden');
+            clearTimeout(box._t);
+            box._t = setTimeout(() => box.classList.add('hidden'), 2500);
+        }
+
+        function formatClock(sec) {
+            const m = Math.floor(sec / 60).toString().padStart(2, '0');
+            const s = Math.floor(sec % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function updateSoundButtons() {
+            const label = sound.enabled ? '🔊 Звук: ВКЛ' : '🔇 Звук: ВЫКЛ';
+            document.getElementById('hud-sound-btn').textContent = label;
+            document.getElementById('menu-sound-btn').textContent = label;
+        }
+
+        function updateHeldUI() {
+            const iconEl = document.getElementById('hud-item-icon');
+            const nameEl = document.getElementById('hud-item-name');
+            if (gameState.heldItem) {
+                iconEl.textContent = gameState.heldItem.icon;
+                nameEl.textContent = gameState.heldItem.name;
+                nameEl.style.color = gameState.heldItem.color;
+            } else {
+                iconEl.textContent = '✋';
+                nameEl.textContent = 'Пусто';
+                nameEl.style.color = '#f5f5f4';
+            }
+        }
+
+        function updateLocksUI() {
+            const lvl = LEVELS[gameState.levelId] || LEVELS[1];
+            document.getElementById('req-chain').classList.toggle('hidden', !lvl.hasChain);
+
+            const pairs = [
+                ['req-boards', !gameState.locks.boards],
+                ['req-chain', !gameState.locks.chain],
+                ['req-red', !gameState.locks.red],
+                ['req-blue', !gameState.locks.blue],
+                ['req-gold', !gameState.locks.gold]
+            ];
+            pairs.forEach(([id, done]) => {
+                const el = document.getElementById(id);
+                el.classList.toggle('line-through', done);
+                el.classList.toggle('text-emerald-400', done);
+                el.classList.toggle('opacity-70', done);
+            });
+        }
+
+        function takeItem(item, mesh) {
+            if (item.id === 'battery') {
+                sound.playPickup();
+                gameState.battery = Math.min(100, gameState.battery + 55);
+                gameState.flashlightOn = true;
+                scene.remove(mesh);
+                unregisterInteractable(`item_${item.id}`);
+                showToast('Батарейка зарядила фонарь!');
+                return;
+            }
+
+            sound.playPickup();
+            if (gameState.heldItem) {
+                spawnItemMesh(gameState.heldItem, mesh.position.clone());
+            }
+            scene.remove(mesh);
+            unregisterInteractable(`item_${item.id}`);
+            gameState.heldItem = item;
+            updateHeldUI();
+            showToast(`Взято: ${item.name}`);
+        }
+
+        function tryUnlock(type) {
+            const rules = {
+                boards: { item: 'crowbar', need: 'Нужен Лом!', done: 'Доски сорваны!' },
+                chain: { item: 'cutters', need: 'Нужны Кусачки!', done: 'Цепь перекушена!' },
+                red: { item: 'red_key', need: 'Нужен Красный ключ!', done: 'Красный замок открыт!' },
+                blue: { item: 'blue_key', need: 'Нужен Синий ключ!', done: 'Синий замок открыт!' },
+                gold: { item: 'gold_key', need: 'Нужен Золотой ключ!', done: 'Золотой замок открыт!' }
+            };
+            const r = rules[type];
+            if (!gameState.heldItem || gameState.heldItem.id !== r.item) {
+                sound.playClick();
+                showToast(r.need);
+                return;
+            }
+
+            gameState.locks[type] = false;
+            if (type === 'boards' || type === 'chain') {
+                sound.playBreak();
+                if (monster) monster.hearNoise(playerPos, 18);
+            } else {
+                sound.playUnlock();
+            }
+
+            if (lockMeshes[type]) {
+                scene.remove(lockMeshes[type]);
+            }
+            const idMap = {
+                boards: 'door_boards',
+                chain: 'door_chain',
+                red: 'lock_red',
+                blue: 'lock_blue',
+                gold: 'lock_gold'
+            };
+            unregisterInteractable(idMap[type]);
+            gameState.heldItem = null;
+            updateHeldUI();
+            updateLocksUI();
+            showToast(r.done);
+
+            if (!gameState.locks.boards && !gameState.locks.chain && !gameState.locks.red && !gameState.locks.blue && !gameState.locks.gold) {
+                finishGame(true);
+            }
+        }
+
+        function toggleHide(bedPos = null) {
+            sound.playClick();
+            const badge = document.getElementById('hiding-badge');
+            if (!gameState.hiding) {
+                if (!bedPos) {
+                    // Find nearest bed if triggered via touch button
+                    let nearest = null;
+                    let bestDist = 4.2;
+                    for (let item of interactables) {
+                        if (item.id.startsWith('bed_')) {
+                            const d = item.obj.position.distanceTo(playerPos);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                nearest = item.obj.position;
+                            }
+                        }
+                    }
+                    if (!nearest) {
+                        showToast('Подойдите ближе к кровати, чтобы спрятаться.');
+                        return;
+                    }
+                    bedPos = nearest;
+                }
+                gameState.hiding = true;
+                gameState.savedPos.copy(playerPos);
+                playerPos.set(bedPos.x, 0.42, bedPos.z);
+                badge.classList.remove('hidden');
+                showToast('Вы спрятались под кроватью.');
+            } else {
+                gameState.hiding = false;
+                playerPos.copy(gameState.savedPos);
+                playerPos.y = gameState.crouching ? 0.95 : 1.65;
+                badge.classList.add('hidden');
+            }
+        }
+
+        function toggleFlashlight() {
+            if (gameState.battery <= 1) {
+                showToast('Батарея разряжена!');
+                return;
+            }
+            gameState.flashlightOn = !gameState.flashlightOn;
+            sound.playClick();
+            document.getElementById('hud-flash-state').textContent = gameState.flashlightOn ? 'ВКЛ' : 'ВЫКЛ';
+            document.getElementById('touch-flash-btn').classList.toggle('toggled', gameState.flashlightOn);
+        }
+
+        function toggleCrouch() {
+            if (gameState.hiding) {
+                toggleHide();
+                return;
+            }
+            gameState.crouching = !gameState.crouching;
+            sound.playClick();
+        }
+
+        function placePlayerAtSpawn() {
+            const lvl = LEVELS[gameState.levelId] || LEVELS[1];
+            const sp = gridToWorld(lvl.spawn.gx, lvl.spawn.gz);
+            playerPos.set(sp.x, 1.65, sp.z);
+            yaw = 0;
+            pitch = 0;
+            gameState.hiding = false;
+            gameState.crouching = false;
+            document.getElementById('hiding-badge').classList.add('hidden');
+        }
+
+        function releasePointerIfLocked() {
+            try {
+                if (document.pointerLockElement) {
+                    document.exitPointerLock();
+                }
+            } catch (_) {}
+        }
+
+        function isTouchDevice() {
+            return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth < 820;
+        }
+
+        function refreshTouchUI() {
+            const active = (gameState.phase === 'playing') && (isTouchDevice() || gameState.forceTouch);
+            document.getElementById('joystick-zone').style.display = active ? 'block' : 'none';
+            document.getElementById('mobile-actions').style.display = active ? 'flex' : 'none';
+        }
+
+        function startNewRun(overrideLevel = null) {
+            if (overrideLevel) {
+                gameState.levelId = overrideLevel;
+                syncLevelButtons();
+            }
+            const lvl = LEVELS[gameState.levelId] || LEVELS[1];
+            sound.ensureContext();
+            sound.playClick();
+            releasePointerIfLocked();
+
+            buildLevel(lvl.id);
+            monster = new EntityMonster();
+
+            gameState.day = 1;
+            gameState.elapsed = 0;
+            gameState.heldItem = null;
+            gameState.locks = {
+                boards: true,
+                chain: Boolean(lvl.hasChain),
+                red: true,
+                blue: true,
+                gold: true
+            };
+            gameState.flashlightOn = true;
+            gameState.battery = 100;
+            gameState.flickerTimer = 0;
+            gameState.flickerCooldown = 3.8;
+            gameState.sprinting = false;
+            gameState.hasStartedOnce = true;
+            gameState.phase = 'playing';
+
+            placePlayerAtSpawn();
+            updateHeldUI();
+            updateLocksUI();
+
+            document.getElementById('hud-day').textContent = `1 / ${gameState.maxDays}`;
+            document.getElementById('hud-level').textContent = lvl.badge;
+            document.getElementById('hud-flash-state').textContent = 'ВКЛ';
+            document.getElementById('touch-flash-btn').classList.add('toggled');
+
+            document.getElementById('menu-modal').classList.add('hidden');
+            document.getElementById('end-modal').classList.add('hidden');
+            document.getElementById('day-overlay').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('crosshair').classList.remove('hidden');
+
+            refreshTouchUI();
+            showToast(`${lvl.title} — ищите ключи и инструменты!`);
+        }
+
+        function openMenuModal() {
+            sound.playClick();
+            releasePointerIfLocked();
+            if (gameState.phase === 'playing') {
+                gameState.phase = 'paused';
+            }
+            refreshTouchUI();
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('interact-prompt').classList.add('hidden');
+            document.getElementById('end-modal').classList.add('hidden');
+            document.getElementById('resume-game-btn').classList.toggle('hidden', !gameState.hasStartedOnce);
+            document.getElementById('start-game-btn').textContent = gameState.hasStartedOnce ? 'Начать заново' : 'Начать игру';
+            document.getElementById('menu-modal').classList.remove('hidden');
+        }
+
+        function resumePlaying() {
+            if (!gameState.hasStartedOnce) {
+                startNewRun();
+                return;
+            }
+            sound.playClick();
+            gameState.phase = 'playing';
+            document.getElementById('menu-modal').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('crosshair').classList.remove('hidden');
+            refreshTouchUI();
+        }
+
+        function handleCaught() {
+            if (gameState.phase !== 'playing') return;
+            gameState.phase = 'transition';
+            releasePointerIfLocked();
+            sound.playJumpscare();
+            document.body.classList.add('screen-shake');
+
+            const overlay = document.getElementById('day-overlay');
+            const icon = document.getElementById('jumpscare-icon');
+            const title = document.getElementById('day-title');
+            const sub = document.getElementById('day-subtitle');
+
+            icon.classList.remove('hidden');
+            title.textContent = 'ПОЙМАН!';
+            sub.textContent = 'Сущность настигла вас в темноте...';
+            overlay.classList.remove('hidden');
+
+            setTimeout(() => {
+                document.body.classList.remove('screen-shake');
+                icon.classList.add('hidden');
+
+                if (gameState.day >= gameState.maxDays) {
+                    overlay.classList.add('hidden');
+                    finishGame(false);
+                } else {
+                    gameState.day += 1;
+                    document.getElementById('hud-day').textContent = `${gameState.day} / ${gameState.maxDays}`;
+                    title.textContent = `ДЕНЬ ${gameState.day}`;
+                    sub.textContent = gameState.day === 3 ? 'Последний день. Будьте предельно тихи.' : 'Вы очнулись в начале пути...';
+
+                    setTimeout(() => {
+                        overlay.classList.add('hidden');
+                        placePlayerAtSpawn();
+                        if (monster) monster.reset();
+                        gameState.phase = 'playing';
+                        refreshTouchUI();
+                    }, 1800);
+                }
+            }, 1300);
+        }
+
+        function finishGame(won) {
+            gameState.phase = 'ended';
+            releasePointerIfLocked();
+            refreshTouchUI();
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('interact-prompt').classList.add('hidden');
+
+            const nextBtn = document.getElementById('end-next-level-btn');
+            nextBtn.classList.toggle('hidden', !(won && gameState.levelId < 3));
+
+            document.getElementById('end-emoji').textContent = won ? '🚪✨' : '💀';
+            document.getElementById('end-title').textContent = won
+                ? (gameState.levelId === 3 ? 'ВСЕ 3 УРОВНЯ ПРОЙДЕНЫ!' : 'ПОБЕГ С УРОВНЯ!')
+                : 'ВЫ ПОЙМАНЫ';
+            document.getElementById('end-title').className = won
+                ? 'text-2xl sm:text-3xl font-extrabold text-emerald-400'
+                : 'text-2xl sm:text-3xl font-extrabold text-red-500';
+            document.getElementById('end-desc').textContent = won
+                ? (gameState.levelId === 3 ? 'Вы прошли все уровни и сбежали из Закулисья!' : 'Дверь открыта! Переходите на следующий уровень или сыграйте снова.')
+                : 'Три дня закончились. Коридоры поглотили вас.';
+            document.getElementById('end-time').textContent = formatClock(gameState.elapsed);
+            document.getElementById('end-day').textContent = `${gameState.day} / ${gameState.maxDays}`;
+            document.getElementById('end-modal').classList.remove('hidden');
+        }
+
+        function syncLevelButtons() {
+            document.querySelectorAll('.level-choice').forEach(btn => {
+                const id = Number(btn.dataset.level);
+                const selected = id === gameState.levelId;
+                btn.className = selected
+                    ? 'level-choice py-2.5 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/20 text-amber-200 text-left transition'
+                    : 'level-choice py-2.5 px-3 rounded-xl border border-stone-700 bg-stone-900/85 text-stone-300 text-left hover:border-amber-400/50 transition';
+            });
+        }
+
+        function syncDifficultyButtons() {
+            document.querySelectorAll('.diff-choice').forEach(btn => {
+                const diff = btn.dataset.diff;
+                const selected = diff === gameState.difficulty;
+                btn.className = selected
+                    ? 'diff-choice py-2 px-2.5 rounded-xl border-2 border-amber-400 bg-amber-500/20 text-amber-200 text-xs font-extrabold transition'
+                    : 'diff-choice py-2 px-2.5 rounded-xl border border-stone-700 bg-stone-900 text-stone-300 text-xs font-bold hover:border-amber-400/50 transition';
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 7. CLEAN BUTTON BINDINGS, POINTERLOCK & TOUCH CONTROLS
+         * ============================================================================
+         */
+        function bindButton(id, handler) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                handler(e);
+            });
+        }
+
+        // Level selector buttons
+        document.querySelectorAll('.level-choice').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                sound.playClick();
+                gameState.levelId = Number(btn.dataset.level) || 1;
+                syncLevelButtons();
+                if (gameState.phase === 'menu') {
+                    buildLevel(gameState.levelId);
+                    const p = gridToWorld(6, 8);
+                    camera.position.set(p.x, 1.7, p.z);
+                }
+            });
+        });
+
+        // Difficulty buttons
+        document.querySelectorAll('.diff-choice').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                sound.playClick();
+                gameState.difficulty = btn.dataset.diff || 'normal';
+                syncDifficultyButtons();
+            });
+        });
+
+        // Sound toggles
+        const toggleSoundHandler = () => {
+            sound.setEnabled(!sound.enabled);
+            updateSoundButtons();
+            if (sound.enabled) sound.playClick();
+        };
+        bindButton('menu-sound-btn', toggleSoundHandler);
+        bindButton('hud-sound-btn', toggleSoundHandler);
+
+        // Main menu & end modal buttons
+        bindButton('start-game-btn', () => startNewRun());
+        bindButton('resume-game-btn', () => resumePlaying());
+        bindButton('hud-menu-btn', () => openMenuModal());
+        bindButton('hud-touch-toggle-btn', () => {
+            sound.playClick();
+            gameState.forceTouch = !gameState.forceTouch;
+            refreshTouchUI();
+            showToast(gameState.forceTouch ? 'Сенсорные кнопки включены' : 'Авто-режим управления');
+        });
+
+        bindButton('end-restart-btn', () => startNewRun());
+        bindButton('end-next-level-btn', () => startNewRun(Math.min(3, gameState.levelId + 1)));
+        bindButton('end-menu-btn', () => {
+            sound.playClick();
+            gameState.phase = 'menu';
+            gameState.hasStartedOnce = false;
+            refreshTouchUI();
+            document.getElementById('end-modal').classList.add('hidden');
+            document.getElementById('menu-modal').classList.remove('hidden');
+            buildLevel(gameState.levelId);
+            const p = gridToWorld(6, 8);
+            camera.position.set(p.x, 1.7, p.z);
+        });
+
+        // Touch action buttons
+        bindButton('touch-interact-btn', () => {
+            if (gameState.phase !== 'playing') return;
+            if (activeInteractable) {
+                activeInteractable.action();
+            } else if (gameState.hiding) {
+                toggleHide();
+            }
+        });
+        bindButton('touch-hide-btn', () => {
+            if (gameState.phase === 'playing') toggleHide();
+        });
+        bindButton('touch-flash-btn', () => {
+            if (gameState.phase === 'playing') toggleFlashlight();
+        });
+
+        const touchSprintBtn = document.getElementById('touch-sprint-btn');
+        touchSprintBtn.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (gameState.phase !== 'playing') return;
+            gameState.sprinting = true;
+            touchSprintBtn.classList.add('toggled');
+        }, { passive: false });
+        touchSprintBtn.addEventListener('touchend', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            gameState.sprinting = false;
+            touchSprintBtn.classList.remove('toggled');
+        }, { passive: false });
+        touchSprintBtn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (gameState.phase !== 'playing') return;
+            gameState.sprinting = !gameState.sprinting;
+            touchSprintBtn.classList.toggle('toggled', gameState.sprinting);
+        });
+
+        // Keyboard controls (PC)
+        const keysDown = Object.create(null);
+        window.addEventListener('keydown', e => {
+            keysDown[e.code] = true;
+            if (e.code === 'Escape' || e.code === 'KeyP') {
+                if (gameState.phase === 'playing') openMenuModal();
+                else if (gameState.phase === 'paused') resumePlaying();
+                return;
+            }
+            if (gameState.phase !== 'playing') return;
+
+            if (e.code === 'KeyE') {
+                if (activeInteractable) activeInteractable.action();
+                else if (gameState.hiding) toggleHide();
+            } else if (e.code === 'KeyF') {
+                toggleFlashlight();
+            } else if (e.code === 'KeyC' || e.code === 'ControlLeft') {
+                toggleCrouch();
+            }
+        });
+
+        window.addEventListener('keyup', e => {
+            keysDown[e.code] = false;
+        });
+
+        // PointerLock strictly on canvas click during active play on non-touch desktop
+        canvas.addEventListener('click', () => {
+            if (gameState.phase !== 'playing') return;
+            if (isTouchDevice() || gameState.forceTouch) return;
+            try {
+                if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            } catch (_) {}
+        });
+
+        document.addEventListener('mousemove', e => {
+            if (gameState.phase !== 'playing') return;
+            if (document.pointerLockElement === canvas) {
+                yaw -= e.movementX * 0.0024;
+                pitch -= e.movementY * 0.0024;
+                pitch = Math.max(-1.35, Math.min(1.35, pitch));
+            }
+        });
+
+        // Left Joystick touch
+        const joyZone = document.getElementById('joystick-zone');
+        const joyKnob = document.getElementById('joystick-knob');
+        const joy = { active: false, id: null, x: 0, y: 0 };
+
+        function applyJoy(touch) {
+            const rect = joyZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width / 2 - 22;
+            let dx = touch.clientX - cx;
+            let dy = touch.clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joy.x = dx / maxR;
+            joy.y = dy / maxR;
+        }
+
+        joyZone.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (gameState.phase !== 'playing') return;
+            const t = e.changedTouches[0];
+            joy.active = true;
+            joy.id = t.identifier;
+            applyJoy(t);
+        }, { passive: false });
+
+        joyZone.addEventListener('touchmove', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            for (let t of e.changedTouches) {
+                if (t.identifier === joy.id) applyJoy(t);
+            }
+        }, { passive: false });
+
+        const resetJoy = e => {
+            for (let t of e.changedTouches) {
+                if (t.identifier === joy.id) {
+                    joy.active = false;
+                    joy.id = null;
+                    joy.x = 0;
+                    joy.y = 0;
+                    joyKnob.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        };
+        joyZone.addEventListener('touchend', resetJoy);
+        joyZone.addEventListener('touchcancel', resetJoy);
+
+        // Right-side touch drag look on canvas
+        const dragLook = { active: false, id: null, x: 0, y: 0 };
+        canvas.addEventListener('touchstart', e => {
+            if (gameState.phase !== 'playing') return;
+            for (let t of e.changedTouches) {
+                if (!dragLook.active && t.clientX > window.innerWidth * 0.32) {
+                    dragLook.active = true;
+                    dragLook.id = t.identifier;
+                    dragLook.x = t.clientX;
+                    dragLook.y = t.clientY;
+                    break;
+                }
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', e => {
+            if (gameState.phase !== 'playing' || !dragLook.active) return;
+            for (let t of e.changedTouches) {
+                if (t.identifier === dragLook.id) {
+                    const dx = t.clientX - dragLook.x;
+                    const dy = t.clientY - dragLook.y;
+                    yaw -= dx * 0.0055;
+                    pitch -= dy * 0.0055;
+                    pitch = Math.max(-1.35, Math.min(1.35, pitch));
+                    dragLook.x = t.clientX;
+                    dragLook.y = t.clientY;
+                }
+            }
+        }, { passive: true });
+
+        const stopDragLook = e => {
+            for (let t of e.changedTouches) {
+                if (t.identifier === dragLook.id) {
+                    dragLook.active = false;
+                    dragLook.id = null;
+                }
+            }
+        };
+        canvas.addEventListener('touchend', stopDragLook);
+        canvas.addEventListener('touchcancel', stopDragLook);
+
+        /**
+         * ============================================================================
+         * 8. PHYSICS, RAYCAST, FLASHLIGHT FLICKER & MAIN ANIMATION LOOP
+         * ============================================================================
+         */
+        const raycaster = new THREE.Raycaster();
+        raycaster.far = 3.2;
+
+        function collidesPlayer(pos) {
+            const r = 0.36;
+            const box = new THREE.Box3(
+                new THREE.Vector3(pos.x - r, 0.2, pos.z - r),
+                new THREE.Vector3(pos.x + r, 1.7, pos.z + r)
+            );
+            for (let b of wallBoxes) {
+                if (box.intersectsBox(b)) return true;
+            }
+            return false;
+        }
+
+        function stepPlayer(dt) {
+            if (gameState.hiding) {
+                camera.position.lerp(new THREE.Vector3(playerPos.x, 0.42, playerPos.z), 0.2);
+                camera.rotation.set(pitch * 0.5, yaw, 0);
+                return;
+            }
+
+            let fwd = 0;
+            let right = 0;
+            if (keysDown['KeyW'] || keysDown['ArrowUp']) fwd += 1;
+            if (keysDown['KeyS'] || keysDown['ArrowDown']) fwd -= 1;
+            if (keysDown['KeyD'] || keysDown['ArrowRight']) right += 1;
+            if (keysDown['KeyA'] || keysDown['ArrowLeft']) right -= 1;
+
+            if (joy.active) {
+                fwd -= joy.y;
+                right += joy.x;
+            }
+
+            const running = (keysDown['ShiftLeft'] || keysDown['ShiftRight'] || gameState.sprinting) && !gameState.crouching && fwd > 0.1;
+            const targetY = gameState.crouching ? 0.95 : 1.65;
+            playerPos.y += (targetY - playerPos.y) * Math.min(1, dt * 10);
+
+            const move = new THREE.Vector3();
+            if (Math.abs(fwd) > 0.05 || Math.abs(right) > 0.05) {
+                const fDir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+                const rDir = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+                move.addScaledVector(fDir, fwd);
+                move.addScaledVector(rDir, right);
+                if (move.length() > 1) move.normalize();
+
+                const spd = running ? 5.1 : (gameState.crouching ? 1.8 : 3.2);
+                const step = move.multiplyScalar(spd * dt);
+
+                const tx = playerPos.clone().add(new THREE.Vector3(step.x, 0, 0));
+                if (!collidesPlayer(tx)) playerPos.x = tx.x;
+
+                const tz = playerPos.clone().add(new THREE.Vector3(0, 0, step.z));
+                if (!collidesPlayer(tz)) playerPos.z = tz.z;
+
+                bobTimer += dt * (running ? 13 : 8.5);
+                sound.stepTimer -= dt;
+                if (sound.stepTimer <= 0) {
+                    sound.playStep(running);
+                    sound.stepTimer = running ? 0.33 : (gameState.crouching ? 0.72 : 0.52);
+
+                    const cfg = DIFFICULTIES[gameState.difficulty] || DIFFICULTIES.normal;
+                    if (monster) {
+                        if (running) monster.hearNoise(playerPos, cfg.hearRange);
+                        else if (!gameState.crouching) monster.hearNoise(playerPos, cfg.hearRange * 0.45);
+                    }
+                }
+            } else {
+                bobTimer = 0;
+            }
+
+            const bobOffset = Math.sin(bobTimer) * (running ? 0.065 : 0.032);
+            camera.position.set(playerPos.x, playerPos.y + bobOffset, playerPos.z);
+            camera.rotation.set(pitch, yaw, 0);
+        }
+
+        function stepFlashlight(dt, monsterDist) {
+            if (gameState.flashlightOn) {
+                gameState.battery = Math.max(0, gameState.battery - dt * 0.85);
+                if (gameState.battery <= 0) {
+                    gameState.flashlightOn = false;
+                    document.getElementById('hud-flash-state').textContent = 'РАЗРЯД';
+                    document.getElementById('touch-flash-btn').classList.remove('toggled');
+                }
+            } else {
+                gameState.battery = Math.min(100, gameState.battery + dt * 2.4);
+            }
+
+            document.getElementById('hud-battery-bar').style.width = `${gameState.battery}%`;
+
+            let power = gameState.flashlightOn ? 2.65 : 0;
+            if (gameState.flashlightOn) {
+                gameState.flickerCooldown -= dt;
+                const nearBoost = monsterDist < 11 ? 2.8 : 1.0;
+
+                if (gameState.flickerCooldown <= 0 && gameState.flickerTimer <= 0) {
+                    gameState.flickerTimer = 0.25 + Math.random() * 0.45;
+                    gameState.flickerCooldown = (3.5 + Math.random() * 6.0) / nearBoost;
+                    sound.playFlashlightFlicker();
+                }
+
+                if (gameState.flickerTimer > 0) {
+                    gameState.flickerTimer -= dt;
+                    power = Math.random() > 0.42 ? 0.12 : 2.85;
+                } else if (gameState.battery < 22 && Math.random() < 0.14) {
+                    power = 0.22;
+                }
+            }
+
+            flashlight.intensity = power;
+            flashlight.position.copy(camera.position);
+            const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            flashlightTarget.position.copy(camera.position).add(dir.multiplyScalar(5));
+            playerGlow.position.copy(camera.position);
+        }
+
+        function stepRaycast() {
+            const crosshair = document.getElementById('crosshair');
+            const prompt = document.getElementById('interact-prompt');
+            const promptText = document.getElementById('interact-text');
+            const touchBtn = document.getElementById('touch-interact-btn');
+            const touchLabel = document.getElementById('touch-interact-label');
+
+            if (gameState.hiding) {
+                activeInteractable = null;
+                crosshair.classList.remove('active');
+                prompt.classList.add('hidden');
+                touchBtn.style.display = 'none';
+                return;
+            }
+
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const objs = interactables.map(i => i.obj);
+            const hits = raycaster.intersectObjects(objs, true);
+
+            let hitItem = null;
+            if (hits.length > 0) {
+                let node = hits[0].object;
+                while (node) {
+                    const found = interactables.find(i => i.obj === node);
+                    if (found) {
+                        hitItem = found;
+                        break;
+                    }
+                    node = node.parent;
+                }
+            }
+
+            activeInteractable = hitItem;
+            if (hitItem) {
+                crosshair.classList.add('active');
+                promptText.textContent = hitItem.label;
+                prompt.classList.remove('hidden');
+                touchBtn.style.display = 'inline-flex';
+                touchLabel.textContent = hitItem.id.startsWith('bed_') ? 'СПРЯТАТЬСЯ' : 'ДЕЙСТВИЕ';
+            } else {
+                crosshair.classList.remove('active');
+                prompt.classList.add('hidden');
+                touchBtn.style.display = 'none';
+            }
+        }
+
+        function stepThreatHUD(dt, info) {
+            const dot = document.getElementById('stealth-dot');
+            const text = document.getElementById('stealth-text');
+            const vig = document.getElementById('danger-vignette');
+
+            const prox = Math.max(0, 1 - info.dist / 14);
+            if (info.mode === 'chase') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-ping';
+                text.textContent = 'ПОГОНЯ!';
+                text.className = 'text-xs font-extrabold tracking-wide text-red-400';
+                vig.style.opacity = Math.min(1, 0.45 + prox * 0.55);
+            } else if (gameState.hiding) {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+                text.textContent = 'СКРЫТНО';
+                text.className = 'text-xs font-bold tracking-wide text-emerald-300';
+                vig.style.opacity = prox * 0.3;
+            } else if (prox > 0.35) {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+                text.textContent = 'ОНО РЯДОМ';
+                text.className = 'text-xs font-bold tracking-wide text-amber-300';
+                vig.style.opacity = prox * 0.45;
+            } else {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-stone-400';
+                text.textContent = gameState.crouching ? 'ТИХО (ПРИСЕД)' : 'ТИХО';
+                text.className = 'text-xs font-bold tracking-wide text-stone-300';
+                vig.style.opacity = 0;
+            }
+
+            if (prox > 0.25 || info.mode === 'chase') {
+                sound.heartbeatTimer -= dt;
+                if (sound.heartbeatTimer <= 0) {
+                    sound.playHeartbeat(prox);
+                    sound.heartbeatTimer = Math.max(0.38, 1.05 - prox * 0.65);
+                }
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            refreshTouchUI();
+        });
+
+        // Initial preview world behind menu
+        buildLevel(1);
+        const previewPos = gridToWorld(6, 8);
+        camera.position.set(previewPos.x, 1.7, previewPos.z);
+
+        let lastFrame = performance.now();
+        function renderLoop(now) {
+            requestAnimationFrame(renderLoop);
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+            lastFrame = now;
+
+            for (let c of ceilingLights) {
+                if (c.flicker && Math.random() < 0.05) {
+                    const dim = Math.random() > 0.42;
+                    c.light.intensity = dim ? 0.15 : c.base;
+                    c.panel.material.color.setHex(dim ? 0x45433b : c.hex);
+                }
+            }
+
+            if (gameState.phase === 'menu') {
+                camera.rotation.y = Math.sin(now * 0.00035) * 0.55;
+            } else if (gameState.phase === 'playing') {
+                gameState.elapsed += dt;
+                document.getElementById('hud-timer').textContent = formatClock(gameState.elapsed);
+
+                const mInfo = monster ? monster.update(dt) : { dist: 99, mode: 'patrol' };
+                stepPlayer(dt);
+                stepFlashlight(dt, mInfo.dist);
+                stepRaycast();
+                stepThreatHUD(dt, mInfo);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', () => {
+            requestAnimationFrame(renderLoop);
+        });
+    </script>
+</body>
+</html>
